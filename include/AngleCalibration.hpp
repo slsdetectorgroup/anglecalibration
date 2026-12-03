@@ -19,7 +19,9 @@
 #include "MythenFileReader.hpp"
 #include "Parameters.hpp"
 #include "PlotCalibrationProcess.hpp"
+#include "WeightedMoments.hpp"
 #include "aare/NDArray.hpp"
+
 // #include "helpers/LogFiles.hpp"
 #include "helpers/custom_errors.hpp"
 
@@ -180,25 +182,6 @@ class AngleCalibration {
                                       const size_t module_index) const;
 
     /**
-     * @brief applies flatfield correction for a given module and redistributes
-     * them to fixed angle width bins
-     * @param module_index index of module
-     * @param frame data from acquisition (storing detector position and photon
-     * counts)
-     * @param weighted_moments weighted photon counts of order 0-2 eg. order k:
-     * sum of photon_count_i^k*weight_i counts for fixed angle width bin and the
-     * corresponding variance
-     * @param num_contributing_photons number of photons contributing to the
-     * fixed angle width bin
-     * @param detector_angle detector axis motor position [degrees]
-     */
-    void process_photon_counts(const size_t module_index,
-                               const NDView<uint32_t, 1> frame,
-                               const double detector_angle,
-                               NDView<double, 2> weighted_moments,
-                               NDView<size_t, 1> num_contributing_photons);
-
-    /**
      * @brief redistributes photon counts to fixed angle width bins around base
      * peak for all acquisitions in passed frames and calculates the similarity
      * between the found base peaks regions
@@ -313,8 +296,8 @@ class AngleCalibration {
      * @return similarity criterion
      */
     double chi_similarity_criterion(
-        const NDView<double, 2> weighted_sums,
-        const NDView<size_t, 1> num_contributing_photons) const;
+        NDView<const double, 2> weighted_sums,
+        NDView<const size_t, 1> num_contributing_photons) const;
 
     /**
      * @brief optimizes module center distance L and angle center module
@@ -428,15 +411,14 @@ double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
     const NDView<double, 1> detector_angles_bp_overlap,
     std::shared_ptr<PlotCalibrationProcess> plot) {
 
-    ssize_t num_bins_in_ROI = get_base_peak_ROI_num_bins();
-
-    NDArray<double, 2> total_weighted_sums(
-        std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-        -1.0); // // weighted moments of order 0-2 for each bin
-
-    NDArray<size_t, 1> num_contributing_photons(
-        std::array<ssize_t, 1>{num_bins_in_ROI},
-        0); // number of contributing photons for each bin
+    WeightedMoments weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
 
     size_t num_runs{};
     for (ssize_t frame_index = 0;
@@ -450,55 +432,38 @@ double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
                 "detector angle: {}", detector_angles_bp_overlap[frame_index]);
 
             if constexpr (visualize_calibration) {
-                NDArray<double, 2> weighted_sums(
-                    std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-                    -1.0); // // weighted moments of order 0-2 for each bin
+                weighted_moments.reset();
+
+                weighted_moments
+                    .accumulate_frame<MythenParameters::BCPARAMETERS>(
+                        frames_with_base_peak_overlap.sub_view(frame_index),
+                        module_index, detector_angles_bp_overlap[frame_index],
+                        photon_count_correction);
 
                 NDArray<double, 2> fixed_angle_width_bins_photon_counts(
-                    std::array<ssize_t, 2>{num_bins_in_ROI, 2}, -1.0);
+                    {weighted_moments.weighted_moments().shape(0), 2});
 
-                process_photon_counts(
-                    module_index,
-                    frames_with_base_peak_overlap.sub_view(frame_index),
-                    detector_angles_bp_overlap[frame_index],
-                    weighted_sums.view(), num_contributing_photons.view());
+                for (ssize_t i = 0;
+                     i < weighted_moments.weighted_moments().shape(0); ++i) {
 
-                for (ssize_t i = 0; i < weighted_sums.shape(0); ++i) {
-
-                    if (weighted_sums(i, 0) == -1.0) {
-                        continue;
-                    } else {
-
-                        if (total_weighted_sums(i, 0) == -1.0) {
-                            total_weighted_sums(i, 0) = 0.0;
-                            total_weighted_sums(i, 1) = 0.0;
-                            total_weighted_sums(i, 2) = 0.0;
-                        }
-
-                        total_weighted_sums(i, 0) += weighted_sums(i, 0);
-                        total_weighted_sums(i, 1) += weighted_sums(i, 1);
-                        total_weighted_sums(i, 2) += weighted_sums(i, 2);
-
-                        fixed_angle_width_bins_photon_counts(i, 0) =
-                            weighted_sums(i, 0) <
-                                    std::numeric_limits<double>::epsilon()
-                                ? 0.0
-                                : weighted_sums(i, 1) /
-                                      weighted_sums(
-                                          i,
-                                          0); // TODO: two data for now easier
-                    }
+                    fixed_angle_width_bins_photon_counts(i, 0) =
+                        weighted_moments.weighted_moments()(i, 0) <
+                                std::numeric_limits<double>::epsilon()
+                            ? 0.0
+                            : weighted_moments.weighted_moments()(i, 1) /
+                                  weighted_moments.weighted_moments()(
+                                      i, 0); // TODO: two data for now easier
                 }
 
                 plot->add_curve(fixed_angle_width_bins_photon_counts.view());
+
             } else {
 
-                process_photon_counts(
-                    module_index,
-                    frames_with_base_peak_overlap.sub_view(frame_index),
-                    detector_angles_bp_overlap[frame_index],
-                    total_weighted_sums.view(),
-                    num_contributing_photons.view());
+                weighted_moments
+                    .accumulate_frame<MythenParameters::BCPARAMETERS>(
+                        frames_with_base_peak_overlap.sub_view(frame_index),
+                        module_index, detector_angles_bp_overlap[frame_index],
+                        photon_count_correction);
             }
 
             ++num_runs;
@@ -515,8 +480,8 @@ double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
     double similarity_of_peaks =
         num_runs == 0
             ? std::numeric_limits<double>::infinity()
-            : chi_similarity_criterion(total_weighted_sums.view(),
-                                       num_contributing_photons.view());
+            : chi_similarity_criterion(weighted_moments.weighted_moments(),
+                                       weighted_moments.num_contributions());
 
     LOG(TLogLevel::logDEBUG1) << "similarity_of_peaks: " << similarity_of_peaks;
 
@@ -545,15 +510,15 @@ double AngleCalibration::calculate_similarity_of_peaks_between_modules(
                                  "fixed to zero and cannot be optimized");
     }
 
-    ssize_t num_bins_in_ROI = get_base_peak_ROI_num_bins();
+    WeightedMoments weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
 
-    NDArray<double, 2> total_weighted_sums(
-        std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-        -1.0); // weighted moments of order 0-2 for each bin and module
-
-    NDArray<size_t, 1> num_contributing_photons(
-        std::array<ssize_t, 1>{num_bins_in_ROI},
-        0); // number of contributing photons for each bin
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
 
     size_t num_modules_with_base_peak_overlap = 2;
 
@@ -580,61 +545,46 @@ double AngleCalibration::calculate_similarity_of_peaks_between_modules(
                         detector_angles_with_base_peak_overlap[frame_index])) {
 
                     if constexpr (visualize_calibration) {
-                        NDArray<double, 2> weighted_sums(
-                            std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-                            -1.0); // // weighted moments of order 0-2 for each
-                                   // bin
+                        weighted_moments.reset();
+
+                        weighted_moments.accumulate_frame<
+                            MythenParameters::BCPARAMETERS>(
+                            frames_with_base_peak_overlap.sub_view(frame_index),
+                            mod_index,
+                            detector_angles_with_base_peak_overlap[frame_index],
+                            photon_count_correction);
 
                         NDArray<double, 2> fixed_angle_width_bins_photon_counts(
-                            std::array<ssize_t, 2>{num_bins_in_ROI, 2}, -1.0);
+                            {weighted_moments.weighted_moments().shape(0), 2});
 
-                        process_photon_counts(
-                            mod_index,
-                            frames_with_base_peak_overlap.sub_view(frame_index),
-                            detector_angles_with_base_peak_overlap[frame_index],
-                            weighted_sums.view(),
-                            num_contributing_photons.view());
+                        for (ssize_t i = 0;
+                             i < weighted_moments.weighted_moments().shape(0);
+                             ++i) {
 
-                        for (ssize_t i = 0; i < weighted_sums.shape(0); ++i) {
+                            fixed_angle_width_bins_photon_counts(i, 0) =
+                                weighted_moments.weighted_moments()(i, 0) <
+                                        std::numeric_limits<double>::epsilon()
+                                    ? 0.0
+                                    : weighted_moments.weighted_moments()(i,
+                                                                          1) /
+                                          weighted_moments.weighted_moments()(
+                                              i, 0);
 
-                            if (weighted_sums(i, 0) == -1.0) {
-                                continue;
-                            } else {
-
-                                if (total_weighted_sums(i, 0) == -1.0) {
-                                    total_weighted_sums(i, 0) = 0.0;
-                                    total_weighted_sums(i, 1) = 0.0;
-                                    total_weighted_sums(i, 2) = 0.0;
-                                }
-
-                                total_weighted_sums(i, 0) +=
-                                    weighted_sums(i, 0);
-                                total_weighted_sums(i, 1) +=
-                                    weighted_sums(i, 1);
-                                total_weighted_sums(i, 2) +=
-                                    weighted_sums(i, 2);
-
-                                fixed_angle_width_bins_photon_counts(i, 0) =
-                                    weighted_sums(i, 0) < std::numeric_limits<
-                                                              double>::epsilon()
-                                        ? 0.0
-                                        : weighted_sums(i, 1) /
-                                              weighted_sums(
-                                                  i,
-                                                  0); // TODO: two data for now
-                                                      // easier
-                            }
+                            fixed_angle_width_bins_photon_counts(i, 1) =
+                                weighted_moments.weighted_moments()(
+                                    i, 1); // TODO: two data
+                            // for now easier
                         }
 
                         plot->add_curve(
                             fixed_angle_width_bins_photon_counts.view());
                     } else {
-                        process_photon_counts(
-                            mod_index,
+                        weighted_moments.accumulate_frame<
+                            MythenParameters::BCPARAMETERS>(
                             frames_with_base_peak_overlap.sub_view(frame_index),
+                            mod_index,
                             detector_angles_with_base_peak_overlap[frame_index],
-                            total_weighted_sums.view(),
-                            num_contributing_photons.view());
+                            photon_count_correction);
                     }
                     ++num_runs;
                 }
@@ -656,8 +606,9 @@ double AngleCalibration::calculate_similarity_of_peaks_between_modules(
                        "calculate similarity of peaks between modules");
     }
 
-    double similarity_of_peaks = chi_similarity_criterion(
-        total_weighted_sums.view(), num_contributing_photons.view());
+    double similarity_of_peaks =
+        chi_similarity_criterion(weighted_moments.weighted_moments(),
+                                 weighted_moments.num_contributions());
 
     if (std::isnan(similarity_of_peaks) || std::isinf(similarity_of_peaks)) {
         throw std::runtime_error(LOCATION +

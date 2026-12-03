@@ -23,6 +23,7 @@ using namespace aare;
  * @param num_contributing_photons number of photons contributing to the
  * fixed angle width bin
  */
+/*
 inline void redistribute_photon_count_to_fixed_angle_width_bins(
     const double left_strip_boundary_angle,
     const double right_strip_boundary_angle, const double histogram_bin_width,
@@ -105,6 +106,7 @@ inline void redistribute_photon_count_to_fixed_angle_width_bins(
                                                   // contributing to bin
     }
 }
+*/
 
 /**
  * @brief calculate the rate corrected photon counts taking into account the

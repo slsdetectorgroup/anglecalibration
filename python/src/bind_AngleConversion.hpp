@@ -41,7 +41,7 @@ void define_AngularConversion_binding(py::module &m) {
 
     m.def(
         "convert",
-        [](const MythenDetector &mythen_detector,
+        [](MythenDetector &mythen_detector,
            const HistogramMetaData &histogram_meta_data,
            py::array_t<uint32_t, py::array::c_style> photon_counts,
            const double detector_angle, const uint64_t incident_intensity,
@@ -91,7 +91,7 @@ void define_AngularConversion_binding(py::module &m) {
 
     m.def(
         "convert",
-        [](const MythenDetector &mythen_detector,
+        [](MythenDetector &mythen_detector,
            const HistogramMetaData &histogram_meta_data,
            py::array_t<uint32_t, py::array::c_style> photon_counts,
            py::array_t<double, py::array::c_style> detector_angles,

@@ -1,5 +1,7 @@
 #include "AngularConversion.hpp"
+#include "PhotonCountCorrection.hpp"
 #include "PhotonCountProcessing.hpp"
+#include "WeightedMoments.hpp"
 #include "logger.hpp"
 
 #include <limits>
@@ -19,145 +21,16 @@ void check_calibration_inputs(const MythenDetector &mythen_detector,
     }
     if (flatfield.shape(0) != mythen_detector.num_strips() ||
         flatfield.shape(1) != 2) {
-        throw std::runtime_error(fmt::format(
-            "flatfield must have shape ({}, 2), got ({}, {})",
-            mythen_detector.num_strips(), flatfield.shape(0),
-            flatfield.shape(1)));
+        throw std::runtime_error(
+            fmt::format("flatfield must have shape ({}, 2), got ({}, {})",
+                        mythen_detector.num_strips(), flatfield.shape(0),
+                        flatfield.shape(1)));
     }
 }
 
 } // namespace
 
-std::pair<double, double>
-photon_count_correction(const MythenDetector &mythen_detector,
-                        const NDView<const double, 2> flatfield,
-                        const double scale_factor, double photon_counts,
-                        const double exposure_time, const uint64_t I0,
-                        const size_t global_strip_index) {
-
-    if (photon_counts < std::numeric_limits<double>::epsilon()) {
-        return std::pair(0.0, 0.0); // sanity check
-    }
-
-    // mighells statistics
-    photon_counts += 1;
-
-    auto [rate_corrected_photon_counts, rate_corrected_photon_counts_error] =
-        rate_correction(
-            photon_counts, photon_counts, exposure_time,
-            mythen_detector.dead_time()); // same variance as poisson
-                                          // distributed - maybe sqaured?
-
-    auto [incident_intensity_corrected_photon_counts,
-          incident_intensity_corrected_photon_counts_variance] =
-        incident_intensity_correction(rate_corrected_photon_counts,
-                                      rate_corrected_photon_counts_error, I0,
-                                      scale_factor);
-
-    const size_t module_index =
-        global_strip_index / MythenDetector::strips_per_module();
-    const size_t strip_index =
-        global_strip_index % MythenDetector::strips_per_module();
-
-    const double transverse_width =
-        mythen_detector.transverse_width(module_index, strip_index, false);
-
-    auto [transverse_width_corrected_photon_counts,
-          transverse_width_corrected_photon_counts_variance] =
-        transverse_width_correction(
-            incident_intensity_corrected_photon_counts,
-            incident_intensity_corrected_photon_counts_variance,
-            transverse_width);
-
-    auto [flatfield_normalized_photon_counts,
-          flatfield_normalized_photon_counts_variance] =
-        flatfield_correction(
-            transverse_width_corrected_photon_counts,
-            transverse_width_corrected_photon_counts_variance,
-            flatfield(global_strip_index, 0),
-            flatfield(global_strip_index,
-                      1)); // make sure to include bad chanenls of
-                           // flatfield into bad channel list
-
-    return std::pair<double, double>{
-        flatfield_normalized_photon_counts,
-        flatfield_normalized_photon_counts_variance};
-}
-
-void process_photon_counts(const MythenDetector &mythen_detector,
-                           const HistogramMetaData &histogram_meta_data,
-                           const NDView<const bool, 1> bad_channels,
-                           const NDView<const double, 2> flatfield,
-                           const double scale_factor, const size_t module_index,
-                           const NDView<uint32_t, 1> frame,
-                           const double detector_angle,
-                           const double exposure_time,
-                           const uint64_t incident_intensity,
-                           NDView<double, 2> weighted_moments,
-                           NDView<size_t, 1> num_contributing_photons) {
-
-    const auto [min_angle, max_angle] = histogram_meta_data.angular_range;
-
-    double left_boundary_roi_base_peak = min_angle;  // dummy values
-    double right_boundary_roi_base_peak = max_angle; // dummy values
-
-    // iterate over all strips of module
-    for (ssize_t strip_index = 0;
-         strip_index < MythenDetector::strips_per_module(); ++strip_index) {
-
-        size_t global_strip_index =
-            module_index * MythenDetector::strips_per_module() + strip_index;
-
-        if (bad_channels(global_strip_index)) {
-            continue; // skip bad channels
-        }
-
-        double left_strip_boundary_angle =
-            mythen_detector.diffraction_angle_from_DG_parameters(
-                module_index, detector_angle, strip_index,
-                0.0); // left strip boundary in angles [degrees]
-
-        double right_strip_boundary_angle =
-            mythen_detector.diffraction_angle_from_DG_parameters(
-                module_index, detector_angle, strip_index,
-                +1.0); // right strip boundary in angles [degrees]
-
-        // skip strip if not in ROI
-        if (left_strip_boundary_angle > max_angle ||
-            right_strip_boundary_angle < min_angle) {
-            LOG(TLogLevel::logDEBUG1) << fmt::format(
-                "strip {} of module {} covers an angle of [{}, {}] and is "
-                "outside "
-                "of the given angular range of [{}, "
-                "{}] and will be skipped",
-                strip_index, module_index, left_strip_boundary_angle,
-                right_strip_boundary_angle, min_angle, max_angle);
-            continue;
-        }
-
-        // get flatfield corrected photon counts and propagate error
-        auto [corrected_photon_counts, corrected_photon_counts_variance] =
-            photon_count_correction(mythen_detector, flatfield, scale_factor,
-                                    frame(global_strip_index), exposure_time,
-                                    incident_intensity, global_strip_index);
-
-        double inverse_corrected_photon_counts_variance =
-            corrected_photon_counts_variance <
-                    std::numeric_limits<double>::epsilon()
-                ? 0.0
-                : 1.0 / corrected_photon_counts_variance;
-
-        redistribute_photon_count_to_fixed_angle_width_bins(
-            left_strip_boundary_angle, right_strip_boundary_angle,
-            histogram_meta_data.bin_width,
-            std::make_tuple(left_boundary_roi_base_peak,
-                            right_boundary_roi_base_peak),
-            corrected_photon_counts, inverse_corrected_photon_counts_variance,
-            weighted_moments, num_contributing_photons);
-    }
-}
-
-NDArray<double, 2> convert(const MythenDetector &mythen_detector,
+NDArray<double, 2> convert(MythenDetector &mythen_detector,
                            const HistogramMetaData &histogram_meta_data,
                            const NDView<uint32_t, 2> photon_counts,
                            const NDView<double, 1> detector_angles,
@@ -175,17 +48,16 @@ NDArray<double, 2> convert(const MythenDetector &mythen_detector,
 
     check_calibration_inputs(mythen_detector, bad_channels, flatfield);
 
-    const ssize_t new_num_bins =
-        histogram_meta_data.num_fixed_angle_width_bins();
+    std::shared_ptr<MythenDetector> mythen_detector_ptr(
+        &mythen_detector, [](MythenDetector *) {});
 
-    // weighted photon counts of order 0-2 eg. order k: sum of
-    // photon_count_i^k*weight_i counts for fixed angle width bin
-    NDArray<double, 2> weighted_moments(std::array<ssize_t, 2>{new_num_bins, 3},
-                                        -1.0);
+    WeightedMoments weighted_moments(mythen_detector_ptr, histogram_meta_data,
+                                     bad_channels);
 
-    // number of photons contributing to the fixed angle width bin
-    NDArray<size_t, 1> num_contributing_photons(
-        std::array<ssize_t, 1>{new_num_bins}, 0);
+    ConversionPhotonCountCorrection photon_count_correction(mythen_detector_ptr,
+                                                            flatfield);
+    photon_count_correction.exposure_time = exposure_time;
+    photon_count_correction.scale_factor = scale_factor;
 
     for (ssize_t frame_index = 0; frame_index < photon_counts.shape(0);
          ++frame_index) {
@@ -198,42 +70,40 @@ NDArray<double, 2> convert(const MythenDetector &mythen_detector,
                 continue;
             }
 
-            process_photon_counts(
-                mythen_detector, histogram_meta_data, bad_channels, flatfield,
-                scale_factor, module_index, frame_photon_counts,
-                detector_angles(frame_index), exposure_time,
-                incident_intensities(frame_index), weighted_moments.view(),
-                num_contributing_photons.view());
+            photon_count_correction.incident_intensity =
+                incident_intensities(frame_index);
+
+            weighted_moments.accumulate_frame(frame_photon_counts, module_index,
+                                              detector_angles(frame_index),
+                                              photon_count_correction);
         }
     }
 
-    return computeErrorandMean(weighted_moments.view(),
-                               num_contributing_photons.view());
+    return computeErrorandMean(weighted_moments.weighted_moments(),
+                               weighted_moments.num_contributions());
 }
 
-NDArray<double, 2> convert(const MythenDetector &mythen_detector,
-                           const HistogramMetaData &histogram_meta_data,
-                           const NDView<uint32_t, 1> photon_counts,
-                           const double detector_angle,
-                           const uint64_t incident_intensity,
-                           const double exposure_time,
-                           const NDView<const bool, 1> bad_channels,
-                           const NDView<const double, 2> flatfield,
-                           const double scale_factor) {
+NDArray<double, 2>
+convert(MythenDetector &mythen_detector,
+        const HistogramMetaData &histogram_meta_data,
+        const NDView<uint32_t, 1> photon_counts, const double detector_angle,
+        const uint64_t incident_intensity, const double exposure_time,
+        const NDView<const bool, 1> bad_channels,
+        const NDView<const double, 2> flatfield, const double scale_factor) {
 
     check_calibration_inputs(mythen_detector, bad_channels, flatfield);
 
-    const ssize_t new_num_bins =
-        histogram_meta_data.num_fixed_angle_width_bins();
+    std::shared_ptr<MythenDetector> mythen_detector_ptr(
+        &mythen_detector, [](MythenDetector *) {});
 
-    // weighted photon counts of order 0-2 eg. order k: sum of
-    // photon_count_i^k*weight_i counts for fixed angle width bin
-    NDArray<double, 2> weighted_moments(std::array<ssize_t, 2>{new_num_bins, 3},
-                                        -1.0);
+    WeightedMoments weighted_moments(mythen_detector_ptr, histogram_meta_data,
+                                     bad_channels);
 
-    // number of photons contributing to the fixed angle width bin
-    NDArray<size_t, 1> num_contributing_photons(
-        std::array<ssize_t, 1>{new_num_bins}, 0);
+    ConversionPhotonCountCorrection photon_count_correction(mythen_detector_ptr,
+                                                            flatfield);
+    photon_count_correction.exposure_time = exposure_time;
+    photon_count_correction.scale_factor = scale_factor;
+    photon_count_correction.incident_intensity = incident_intensity;
 
     for (size_t module_index = 0; module_index < mythen_detector.num_modules();
          ++module_index) {
@@ -242,21 +112,18 @@ NDArray<double, 2> convert(const MythenDetector &mythen_detector,
             continue;
         }
 
-        process_photon_counts(mythen_detector, histogram_meta_data,
-                              bad_channels, flatfield, scale_factor,
-                              module_index, photon_counts, detector_angle,
-                              exposure_time, incident_intensity,
-                              weighted_moments.view(),
-                              num_contributing_photons.view());
+        weighted_moments.accumulate_frame(photon_counts, module_index,
+                                          detector_angle,
+                                          photon_count_correction);
     }
 
-    return computeErrorandMean(weighted_moments.view(),
-                               num_contributing_photons.view());
+    return computeErrorandMean(weighted_moments.weighted_moments(),
+                               weighted_moments.num_contributions());
 }
 
 NDArray<double, 2>
-computeErrorandMean(const NDView<double, 2> weighted_moments,
-                    const NDView<size_t, 1> num_contributing_photons) {
+computeErrorandMean(const NDView<const double, 2> weighted_moments,
+                    const NDView<const size_t, 1> num_contributing_photons) {
 
     const ssize_t new_num_bins = weighted_moments.shape(0);
 

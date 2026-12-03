@@ -116,8 +116,8 @@ void AngleCalibration::set_bad_channels(const NDView<bool, 1> bad_channels_) {
 }
 
 double AngleCalibration::chi_similarity_criterion(
-    const NDView<double, 2> weighted_sums,
-    const NDView<size_t, 1> num_contributing_photons) const {
+    NDView<const double, 2> weighted_sums,
+    NDView<const size_t, 1> num_contributing_photons) const {
 
     double similarity_criterion = 0;
 
@@ -219,7 +219,15 @@ double AngleCalibration::center_base_peak(
                        "peak in module");
     }
 
-    ssize_t num_bins_in_ROI = get_base_peak_ROI_num_bins();
+    WeightedMoments weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
+
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
 
     size_t num_runs = 0;
 
@@ -236,22 +244,13 @@ double AngleCalibration::center_base_peak(
                 module_index,
                 detector_angles_with_base_peak_overlap[frame_index])) {
 
-            NDArray<double, 2> weighted_sums(
-                std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-                -1.0); // // weighted moments of order 0-2 for each bin
-
-            NDArray<size_t, 1> num_contributing_photons(
-                std::array<ssize_t, 1>{num_bins_in_ROI},
-                0); // number of contributing photons for each bin
-
-            // calculates flatfield normalized photon counts and
-            // photon_count_variance for ROI around base_peak and
-            // redistributes to fixed angle width bins
-            process_photon_counts(
-                module_index,
+            weighted_moments.accumulate_frame<MythenParameters::BCPARAMETERS>(
                 frames_with_base_peak_overlap.sub_view(frame_index),
+                module_index,
                 detector_angles_with_base_peak_overlap[frame_index],
-                weighted_sums.view(), num_contributing_photons.view());
+                photon_count_correction);
+
+            auto weighted_sums = weighted_moments.weighted_moments();
 
             for (ssize_t i = 0; i < weighted_sums.shape(0); ++i) {
                 if (weighted_sums(i, 0) == -1.0) {
@@ -285,82 +284,6 @@ double AngleCalibration::center_base_peak(
     }
 
     return average_peak_center / num_runs;
-}
-
-void AngleCalibration::process_photon_counts(
-    const size_t module_index, const NDView<uint32_t, 1> frame,
-    const double detector_angle, NDView<double, 2> weighted_moments,
-    NDView<size_t, 1> num_contributing_photons) {
-
-    double left_boundary_roi_base_peak =
-        base_peak_angle - base_peak_roi_width; //+
-                                               // 0.5 * histogram_bin_width); //
-                                               // in degrees
-    double right_boundary_roi_base_peak =
-        base_peak_angle +
-        base_peak_roi_width; //-0.5 * histogram_bin_width); // in
-                             // degrees
-
-    // iterate over all strips of module
-    for (ssize_t strip_index = 0;
-         strip_index < MythenDetector::strips_per_module(); ++strip_index) {
-
-        size_t global_strip_index =
-            module_index * MythenDetector::strips_per_module() + strip_index;
-
-        if (bad_channels(global_strip_index)) {
-            continue; // skip bad channels
-        }
-
-        double left_strip_boundary_angle =
-            m_mythen_detector->diffraction_angle_from_BC_parameters(
-                module_index, detector_angle, strip_index,
-                0.0); // left strip boundary in angles [degrees]
-
-        double right_strip_boundary_angle =
-            m_mythen_detector->diffraction_angle_from_BC_parameters(
-                module_index, detector_angle, strip_index,
-                +1.0); // right strip boundary in angles [degrees]
-
-        // skip strip if not in ROI
-        if (left_strip_boundary_angle > right_boundary_roi_base_peak ||
-            right_strip_boundary_angle < left_boundary_roi_base_peak) {
-            LOG(TLogLevel::logDEBUG1) << fmt::format(
-                "strip {} of module {} covers an angle of [{}, {}] and is "
-                "outside "
-                "of the given angular range of [{}, "
-                "{}] and will be skipped",
-                strip_index, module_index, left_strip_boundary_angle,
-                right_strip_boundary_angle, left_boundary_roi_base_peak,
-                right_boundary_roi_base_peak);
-            continue;
-        }
-
-        double photon_count =
-            frame(global_strip_index) + 1; // mighells statistics
-
-        // get flatfield corrected photon counts and propagate error
-        auto [corrected_photon_counts, corrected_photon_counts_variance] =
-            flatfield_correction(photon_count, photon_count,
-                                 flat_field->get_normalized_flatfield_view()(
-                                     global_strip_index, 0),
-                                 flat_field->get_normalized_flatfield_view()(
-                                     global_strip_index, 1));
-
-        double inverse_corrected_photon_counts_variance =
-            corrected_photon_counts_variance <
-                    std::numeric_limits<double>::epsilon()
-                ? 0.0
-                : 1.0 / corrected_photon_counts_variance;
-
-        redistribute_photon_count_to_fixed_angle_width_bins(
-            left_strip_boundary_angle, right_strip_boundary_angle,
-            histogram_bin_width,
-            std::make_tuple(left_boundary_roi_base_peak,
-                            right_boundary_roi_base_peak),
-            corrected_photon_counts, inverse_corrected_photon_counts_variance,
-            weighted_moments, num_contributing_photons);
-    }
 }
 
 void AngleCalibration::optimize_offset_parameter(

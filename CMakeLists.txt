@@ -183,6 +183,8 @@ set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/Parameters.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/MythenDetector.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountProcessing.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountCorrection.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/WeightedMoments.hpp
 ) 
 
 set(SourceFiles 
@@ -192,6 +194,7 @@ set(SourceFiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Parameters.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MythenDetector.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MythenFileReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/WeightedMoments.cpp
 )
 
 add_library(angle_calibration STATIC ${SourceFiles})  
