@@ -1,6 +1,7 @@
 from . import _angcal
 
-from ._angcal import AngleCalibration
+from ._angcal import AngleCalibration, CalibrationPublisher, CalibrationViewer
+from ._angcal import streaming_supported
 
 from ._angcal import HistogramMetaData, convert
 

@@ -39,10 +39,6 @@ target_compile_options(matplotlib_cpp INTERFACE -w) # suppress warnings from mat
 # need to copy the arrays - otherwise leads to segfaults - maybe because instructions are reordered and the original arrays are destroyed before the plotting is done?
 target_compile_definitions(angle_calibration PUBLIC WITHOUT_NUMPY)
 
-target_sources(angle_calibration PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/PlotCalibrationProcess.cpp
-)
-
 target_include_directories(angle_calibration
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
