@@ -45,7 +45,17 @@ option(ANGCAL_FETCH_HDF5 "Use FetchContent to download hdf5-devel" OFF)
 option(ANGCAL_FETCH_AARE "Use FetchContent to download aare from github" ON)
 option(ANGCAL_FETCH_CATCH "Use FetchContent to download catch2" ON)
 option(ANGCAL_FETCH_PYBIND11 "Use FetchContent to download pybind11" ON)
+option(ANGCAL_STREAMING "Stream the calibration process over ZeroMQ to the CalibrationViewer (requires libzmq)" OFF)
+option(ANGCAL_FETCH_ZMQ "Use FetchContent (through aare) to download libzmq, otherwise use the system/conda installation (only used with ANGCAL_STREAMING)" OFF)
 
+
+if(ANGCAL_STREAMING AND ANGCAL_FETCH_ZMQ)
+    if(NOT ANGCAL_FETCH_AARE)
+        message(FATAL_ERROR "ANGCAL_FETCH_ZMQ requires ANGCAL_FETCH_AARE=ON (libzmq is fetched through aare)")
+    endif()
+    set(AARE_ZMQ ON CACHE BOOL "Fetch or find ZeroMQ" FORCE)
+    set(AARE_FETCH_ZMQ ON CACHE BOOL "Use FetchContent to download libzmq" FORCE)
+endif()
 
 if(ANGCAL_FETCH_AARE)
     FetchContent_Declare(aare GIT_REPOSITORY https://github.com/slsdetectorgroup/aare
@@ -91,8 +101,38 @@ else()
     endif()
 endif()
 
-
-
+# ZeroMQ - used to stream the calibration process to the CalibrationViewer
+set(ANGCAL_ZMQ_TARGET "")
+set(ANGCAL_ZMQ_FIND_DEPENDENCY "")
+if(NOT ANGCAL_STREAMING)
+    message(STATUS "Streaming of calibration process disabled (ANGCAL_STREAMING=OFF)")
+elseif(ANGCAL_FETCH_ZMQ)
+    set(ANGCAL_ZMQ_TARGET aare::zmq)
+    set(ANGCAL_ZMQ_FIND_DEPENDENCY "")
+else()
+    find_package(ZeroMQ 4 CONFIG QUIET)
+    if(TARGET libzmq)
+        message(STATUS "Found ZeroMQ: ${ZeroMQ_DIR}")
+        set(ANGCAL_ZMQ_TARGET libzmq)
+        set(ANGCAL_ZMQ_FIND_DEPENDENCY "find_dependency(ZeroMQ 4 CONFIG)")
+    else()
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(ZMQ QUIET IMPORTED_TARGET libzmq)
+        endif()
+        if(TARGET PkgConfig::ZMQ)
+            message(STATUS "Found ZeroMQ (pkg-config): ${ZMQ_VERSION}")
+            set(ANGCAL_ZMQ_TARGET PkgConfig::ZMQ)
+            set(ANGCAL_ZMQ_FIND_DEPENDENCY "find_dependency(PkgConfig)\npkg_check_modules(ZMQ REQUIRED IMPORTED_TARGET libzmq)")
+        else()
+            message(FATAL_ERROR "ZeroMQ was NOT found! Please install it via your system or set ANGCAL_FETCH_ZMQ=ON
+            For Ubuntu: sudo apt install libzmq3-dev
+            For Red Hat: sudo dnf install zeromq-devel
+            For MacOS: brew install zeromq
+            For conda: conda install -c conda-forge zeromq")
+        endif()
+    endif()
+endif()
 
 add_library(compiler_flags INTERFACE) #INTERFACE 
 target_compile_features(compiler_flags INTERFACE cxx_std_17)
@@ -171,6 +211,7 @@ endif()
 set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/AngleCalibration.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/AngularConversion.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationStep.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/CustomFiles.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/Flatfield.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/helpers/FileInterface.hpp
@@ -185,6 +226,7 @@ set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountProcessing.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountCorrection.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/WeightedMoments.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationPublisher.hpp
 ) 
 
 set(SourceFiles 
@@ -197,12 +239,20 @@ set(SourceFiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/WeightedMoments.cpp
 )
 
+if(ANGCAL_STREAMING)
+    list(APPEND PUBLICHEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/ZmqStreamingHelpers.hpp)
+    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationPublisher.cpp)
+else()
+    # no-op publisher without ZeroMQ dependency
+    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationPublisherDummy.cpp)
+endif()
+
 add_library(angle_calibration STATIC ${SourceFiles})  
 
 target_include_directories(angle_calibration PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>" 
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
-target_link_libraries(angle_calibration PUBLIC aare_core HDF5::HDF5 PRIVATE compiler_flags) 
+target_link_libraries(angle_calibration PUBLIC aare_core HDF5::HDF5 PRIVATE compiler_flags ${ANGCAL_ZMQ_TARGET}) 
 
 add_subdirectory(plotting)
 
@@ -246,6 +296,11 @@ set_target_properties(angle_calibration PROPERTIES
 
 #only build library if not added in other cmake with add_subdirectory 
 if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+if(ANGCAL_STREAMING AND ANGCAL_FETCH_ZMQ)
+    # static libzmq built through aare has to be part of the export set
+    install(TARGETS libzmq-static EXPORT "${TARGETS_EXPORT_NAME}"
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 install(TARGETS angle_calibration compiler_flags EXPORT "${TARGETS_EXPORT_NAME}" 
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}

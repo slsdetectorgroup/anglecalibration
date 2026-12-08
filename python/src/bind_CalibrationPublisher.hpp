@@ -1,0 +1,30 @@
+#include "CalibrationPublisher.hpp"
+#include <pybind11/pybind11.h>
+
+namespace py = pybind11;
+
+void define_CalibrationPublisher_binding(py::module &m) {
+    py::class_<CalibrationPublisher>(m, "CalibrationPublisher", R"(
+        streams the calibration process over ZeroMQ to an observer e.g. the
+        :py:class:`~angcal.CalibrationViewer`. Pass it to
+        :py:meth:`~angcal.AngleCalibration.calibrate`. Does nothing if
+        angle_calibration was built without streaming support
+        (see ``angcal.streaming_supported``).
+        )")
+        .def(py::init<>())
+        .def(py::init<const std::string &, int>(), py::arg("endpoint"),
+             py::arg("send_timeout_ms") = 5000, R"(
+             Parameters
+             ----------
+             endpoint : str
+                 ZMQ endpoint the observer binds to e.g. "tcp://127.0.0.1:5555"
+             send_timeout_ms : int
+                 timeout for sending a message [ms]. If the observer does not
+                 receive a message in time, streaming is disabled.
+             )")
+        .def_property_readonly("endpoint", &CalibrationPublisher::endpoint,
+                               "str: endpoint the publisher is connected to")
+        .def_property_readonly(
+            "is_active", &CalibrationPublisher::is_active,
+            "bool: False if streaming is disabled or a send failed");
+}

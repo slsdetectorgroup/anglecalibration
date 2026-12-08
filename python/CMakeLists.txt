@@ -23,6 +23,9 @@ set_target_properties(_angcal PROPERTIES
 )
 
 target_link_libraries(_angcal PRIVATE angle_calibration compiler_flags)
+if(ANGCAL_STREAMING)
+    target_compile_definitions(_angcal PRIVATE ANGCAL_STREAMING)
+endif()
 
 target_compile_definitions(angle_calibration PUBLIC ANGCAL_PYTHON)
 

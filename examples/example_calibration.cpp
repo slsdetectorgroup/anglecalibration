@@ -157,11 +157,11 @@ int main() {
         headers.begin(), headers.end(), detector_angles.begin(),
         [](const EpicsMythenHeader &header) { return header.detector_angle; });
 
-    anglecalibration.calibrate<true>(frames.view(), detector_angles.view(),
-                                     base_peak_angle, 1);
+    anglecalibration.calibrate(frames.view(), detector_angles.view(),
+                               base_peak_angle, 1);
 
     /*
-    anglecalibration.calibrate<false>(frames.view(), detector_angles.view(),
+    anglecalibration.calibrate(frames.view(), detector_angles.view(),
                                       base_peak_angle);
 
     auto bcparameters = anglecalibration.get_BCparameters();

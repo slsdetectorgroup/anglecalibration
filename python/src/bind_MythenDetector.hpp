@@ -206,6 +206,24 @@ void define_MythenDetector_binding(py::module &m) {
             Accepts a DGParameters object or a numpy.ndarray of float with shape (num_modules, 3)
         )")
 
+        .def_property(
+            "BCparameters",
+            py::overload_cast<>(&MythenDetector::get_BCparameters, py::const_),
+            [](MythenDetector &self, py::object bcparameters) {
+                if (py::isinstance<BCParameters>(bcparameters)) {
+                    self.set_BCparameters(bcparameters.cast<BCParameters &>());
+                } else {
+                    auto temp_bcparameters = BCParameters_from_array(
+                        bcparameters.cast<BCParametersArray>(),
+                        self.num_modules());
+                    self.set_BCparameters(temp_bcparameters);
+                }
+            },
+            R"(
+            Get or set the current BC parameters (the parameters optimized by the angle calibration).
+            Accepts a BCParameters object or a numpy.ndarray of float with shape (num_modules, 3)
+        )")
+
         .def("set_DGparameters", &MythenDetector::set_DGparameters,
              py::arg("dgparameters"), R"(
              Set the historical DG parameters

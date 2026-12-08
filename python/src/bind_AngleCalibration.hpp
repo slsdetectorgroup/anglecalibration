@@ -1,5 +1,6 @@
 
 #include "AngleCalibration.hpp"
+#include "CalibrationPublisher.hpp"
 #include <filesystem>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -13,6 +14,30 @@ namespace py = pybind11;
 using namespace angcal;
 
 void define_AngleCalibration_binding(py::module &m) {
+
+    py::class_<CalibrationPublisher>(m, "CalibrationPublisher", R"(
+        streams the calibration process over ZeroMQ to an observer e.g. the
+        :py:class:`~angcal.CalibrationViewer`. Pass it to
+        :py:meth:`~angcal.AngleCalibration.calibrate`. Does nothing if
+        angle_calibration was built without streaming support
+        (see ``angcal.streaming_supported``).
+        )")
+        .def(py::init<>())
+        .def(py::init<const std::string &, int>(), py::arg("endpoint"),
+             py::arg("send_timeout_ms") = 5000, R"(
+             Parameters
+             ----------
+             endpoint : str
+                 ZMQ endpoint the observer binds to e.g. "tcp://127.0.0.1:5555"
+             send_timeout_ms : int
+                 timeout for sending a message [ms]. If the observer does not
+                 receive a message in time, streaming is disabled.
+             )")
+        .def_property_readonly("endpoint", &CalibrationPublisher::endpoint,
+                               "str: endpoint the publisher is connected to")
+        .def_property_readonly(
+            "is_active", &CalibrationPublisher::is_active,
+            "bool: False if streaming is disabled or a send failed");
 
     py::class_<AngleCalibration>(m, "AngleCalibration")
         .def(py::init<std::shared_ptr<MythenDetector>,
@@ -150,20 +175,15 @@ void define_AngleCalibration_binding(py::module &m) {
                py::array_t<uint32_t, py::array::c_style> frames,
                py::array_t<double, py::array::c_style> detector_angles,
                const double base_peak_angle, const size_t module_index,
-               const bool plot_calibration_process = false) {
+               CalibrationPublisher *publisher) {
                 auto frames_view = make_view_2d(frames);
                 auto detector_angles_view = make_view_1d(detector_angles);
-                if (plot_calibration_process) {
-                    self.calibrate<true>(frames_view, detector_angles_view,
-                                         base_peak_angle, module_index);
-                } else {
-                    self.calibrate(frames_view, detector_angles_view,
-                                   base_peak_angle, module_index);
-                }
+                self.calibrate(frames_view, detector_angles_view,
+                               base_peak_angle, module_index, publisher);
             },
             py::arg("frames"), py::arg("detector_angles"),
             py::arg("base_peak_angle"), py::arg("module_index"),
-            py::arg("plot_calibration_process") = false,
+            py::arg("publisher") = nullptr,
             R"(
             calibrates BC parameters for respective module
 
@@ -178,8 +198,9 @@ void define_AngleCalibration_binding(py::module &m) {
                 Angle of base peak center [degree].
             module_index: int
                 Index of module
-            plot_calibration_process: bool, default: false
-                Whether to plot the calibration process 
+            publisher: CalibrationPublisher, optional
+                streams the calibration process to an observer e.g. the
+                :py:class:`~angcal.CalibrationViewer`. None disables streaming.
             )")
 
         .def(
@@ -187,21 +208,14 @@ void define_AngleCalibration_binding(py::module &m) {
             [](AngleCalibration &self,
                py::array_t<uint32_t, py::array::c_style> frames,
                py::array_t<double, py::array::c_style> detector_angles,
-               const double base_peak_angle,
-               const bool plot_calibration_process = false) {
+               const double base_peak_angle, CalibrationPublisher *publisher) {
                 auto frames_view = make_view_2d(frames);
                 auto detector_angles_view = make_view_1d(detector_angles);
-                if (plot_calibration_process) {
-                    self.calibrate<true>(frames_view, detector_angles_view,
-                                         base_peak_angle);
-                } else {
-                    self.calibrate(frames_view, detector_angles_view,
-                                   base_peak_angle);
-                }
+                self.calibrate(frames_view, detector_angles_view,
+                               base_peak_angle, publisher);
             },
             py::arg("frames"), py::arg("detector_angles"),
-            py::arg("base_peak_angle"),
-            py::arg("plot_calibration_process") = false,
+            py::arg("base_peak_angle"), py::arg("publisher") = nullptr,
             R"(
             calibrates BC parameters for all modules
 
@@ -213,7 +227,9 @@ void define_AngleCalibration_binding(py::module &m) {
                 Array of motor positions corresponding to each frame.
             base_peak_angle : double
                 angle of base peak center [degree]
-            plot_calibration_process: bool, default: false
-                Whether to plot the calibration process
+            publisher : CalibrationPublisher, optional
+                streams the calibration process to an observer e.g. the
+                :py:class:`~angcal.CalibrationViewer`. None disables streaming.
             )");
+
 }
