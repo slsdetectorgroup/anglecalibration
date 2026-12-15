@@ -162,7 +162,7 @@ void CalibrationPublisher::send_finished(const BCParameters &bc_parameters) {
     }
 
     MessageHeader finished_header(MessageType::FINISHED);
-    finished_header.add_field("bc_parameters", bc_parameters);
+    finished_header.add_field("bc_parameters", bc_parameters.parameters.view());
     send_message(finished_header.json_object.dump(),
                  bc_parameters.parameters.view());
 }
