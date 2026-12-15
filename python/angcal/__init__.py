@@ -1,6 +1,7 @@
 from . import _angcal
 
-from ._angcal import AngleCalibration, CalibrationPublisher, CalibrationViewer
+from ._angcal import AngleCalibration, CalibrationPublisher, CalibrationViewer, WeightedAngularHistogram
+from ._angcal import CalibrationPhotonCountCorrection
 from ._angcal import streaming_supported
 
 from ._angcal import HistogramMetaData, convert
@@ -18,3 +19,6 @@ from ._angcal import DGParameters, EEParameters, BCParameters
 from .PlotHelper import PlotHelper
 
 from . import utils 
+
+from . import MessageDecoder
+

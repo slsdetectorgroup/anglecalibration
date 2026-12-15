@@ -34,7 +34,8 @@ set( PYTHON_FILES
     angcal/__init__.py
     angcal/PlotHelper.py
     angcal/utils.py
-    angcal/_calibration_viewer_app.py
+    angcal/CalibrationGUI.py
+    angcal/MessageDecoder.py
 )
 
 # Copy the python files to the build directory
