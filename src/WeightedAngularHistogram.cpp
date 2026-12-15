@@ -1,13 +1,13 @@
-#include "WeightedMoments.hpp"
+#include "WeightedAngularHistogram.hpp"
 #include <algorithm>
 
 namespace angcal {
 
 using namespace aare;
 
-WeightedMoments::WeightedMoments(std::shared_ptr<MythenDetector> mythen_det,
-                                 const HistogramMetaData &hist,
-                                 NDView<const bool, 1> bad_channels)
+WeightedAngularHistogram::WeightedAngularHistogram(
+    std::shared_ptr<MythenDetector> mythen_det, const HistogramMetaData &hist,
+    NDView<const bool, 1> bad_channels)
     : m_mythen_det(std::move(mythen_det)), m_hist(hist),
       m_bad_channels(bad_channels) {
 
@@ -18,12 +18,49 @@ WeightedMoments::WeightedMoments(std::shared_ptr<MythenDetector> mythen_det,
         NDArray<size_t, 1>({m_hist.num_fixed_angle_width_bins()}, 0);
 }
 
-void WeightedMoments::reset() {
+void WeightedAngularHistogram::reset() {
     m_weighted_moments = -1.0;
     m_num_contributions = 0;
 }
 
-void WeightedMoments::redistribute(
+NDArray<double, 1> WeightedAngularHistogram::weighted_average() const {
+
+    ssize_t new_num_bins = m_hist.num_fixed_angle_width_bins();
+
+    NDArray<double, 1> fixed_angle_width_bins_photon_counts(
+        std::array<ssize_t, 1>{new_num_bins},
+        -1.0); // first dimension photon counts
+
+    // divide by statistial weight
+    for (ssize_t i = 0; i < m_weighted_moments.shape(0); ++i) {
+
+        fixed_angle_width_bins_photon_counts(i) = weighted_average(i);
+    }
+
+    return fixed_angle_width_bins_photon_counts;
+}
+
+NDArray<double, 2>
+WeightedAngularHistogram::weighted_average_and_error() const {
+    ssize_t new_num_bins = m_hist.num_fixed_angle_width_bins();
+
+    NDArray<double, 2> fixed_angle_width_bins_photon_counts(
+        std::array<ssize_t, 2>{new_num_bins, 2},
+        -1.0); // first dimension photon counts, second dimension error
+
+    // divide by statistial weight
+    for (ssize_t i = 0; i < m_weighted_moments.shape(0); ++i) {
+
+        fixed_angle_width_bins_photon_counts(i, 0) = weighted_average(i);
+
+        fixed_angle_width_bins_photon_counts(i, 1) =
+            std::sqrt(error(i)); // scale by variance
+    }
+
+    return fixed_angle_width_bins_photon_counts;
+}
+
+void WeightedAngularHistogram::redistribute(
     double left_strip_boundary_angle, double right_strip_boundary_angle,
     double corrected_photon_count,
     double inverse_corrected_photon_count_variance) {

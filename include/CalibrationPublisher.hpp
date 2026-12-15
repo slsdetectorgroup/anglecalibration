@@ -1,8 +1,8 @@
 #pragma once
 
 #include "CalibrationStep.hpp"
+#include "HistogramMetaData.hpp"
 #include "MythenDetector.hpp"
-#include "WeightedMoments.hpp"
 #include "aare/NDView.hpp"
 
 #include <string>
@@ -10,6 +10,8 @@
 #include <vector>
 
 namespace angcal {
+
+using namespace aare;
 
 /**
  * @brief streams the state of the angle calibration over ZeroMQ to an observer

@@ -1,4 +1,4 @@
-#include "WeightedMoments.hpp"
+#pragma once
 #include "aare/Dtype.hpp"
 #include "aare/NDArray.hpp"
 #include "aare/NDView.hpp"

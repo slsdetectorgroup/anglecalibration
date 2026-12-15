@@ -117,31 +117,15 @@ void AngleCalibration::set_bad_channels(const NDView<bool, 1> bad_channels_) {
 }
 
 double AngleCalibration::chi_similarity_criterion(
-    NDView<const double, 2> weighted_sums,
-    NDView<const size_t, 1> num_contributing_photons) const {
+    const WeightedAngularHistogram &weighted_moments) const {
 
     double similarity_criterion = 0;
 
-    for (ssize_t bin_index = 0; bin_index < weighted_sums.shape(0);
-         ++bin_index) {
-
-        double weighted_average =
-            weighted_sums(bin_index, 0) < std::numeric_limits<double>::epsilon()
-                ? 0.0
-                : 1. / weighted_sums(bin_index, 0);
-
-        double goodness_of_fit =
-            num_contributing_photons(bin_index) == 1
-                ? 0.0
-                : (weighted_sums(bin_index, 2) -
-                   weighted_sums(bin_index, 1) * weighted_sums(bin_index, 1) *
-                       weighted_average) /
-                      (num_contributing_photons(bin_index) -
-                       1); // calculates chi value for optimal
-                           // parameter a over all runs chi_bin
+    for (ssize_t bin_index = 0;
+         bin_index < weighted_moments.num_contributions().size(); ++bin_index) {
 
         similarity_criterion +=
-            goodness_of_fit * weighted_average; // scale by variance
+            weighted_moments.error(bin_index); // scale by variance
     }
 
     return similarity_criterion; // TODO: do we have to didvide by num bins? -
@@ -220,7 +204,7 @@ double AngleCalibration::center_base_peak(
                        "peak in module");
     }
 
-    WeightedMoments weighted_moments(
+    WeightedAngularHistogram weighted_moments(
         m_mythen_detector,
         HistogramMetaData{{base_peak_angle - base_peak_roi_width,
                            base_peak_angle + base_peak_roi_width},
@@ -785,7 +769,7 @@ double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
     const NDView<uint32_t, 2> frames_with_base_peak_overlap,
     const NDView<double, 1> detector_angles_bp_overlap) {
 
-    WeightedMoments weighted_moments(
+    WeightedAngularHistogram weighted_moments(
         m_mythen_detector,
         HistogramMetaData{{base_peak_angle - base_peak_roi_width,
                            base_peak_angle + base_peak_roi_width},
@@ -821,9 +805,7 @@ double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
         throw NoBasePeakOverLapError();
     }
 
-    double similarity_of_peaks =
-        chi_similarity_criterion(weighted_moments.weighted_moments(),
-                                 weighted_moments.num_contributions());
+    double similarity_of_peaks = chi_similarity_criterion(weighted_moments);
 
     LOG(TLogLevel::logDEBUG1) << "similarity_of_peaks: " << similarity_of_peaks;
 
@@ -850,7 +832,7 @@ double AngleCalibration::calculate_similarity_of_peaks_between_modules(
                                  "fixed to zero and cannot be optimized");
     }
 
-    WeightedMoments weighted_moments(
+    WeightedAngularHistogram weighted_moments(
         m_mythen_detector,
         HistogramMetaData{{base_peak_angle - base_peak_roi_width,
                            base_peak_angle + base_peak_roi_width},
@@ -911,9 +893,7 @@ double AngleCalibration::calculate_similarity_of_peaks_between_modules(
                        "calculate similarity of peaks between modules");
     }
 
-    double similarity_of_peaks =
-        chi_similarity_criterion(weighted_moments.weighted_moments(),
-                                 weighted_moments.num_contributions());
+    double similarity_of_peaks = chi_similarity_criterion(weighted_moments);
 
     if (std::isnan(similarity_of_peaks) || std::isinf(similarity_of_peaks)) {
         throw std::runtime_error(LOCATION +

@@ -21,7 +21,7 @@
 #include "MythenDetector.hpp"
 #include "MythenFileReader.hpp"
 #include "Parameters.hpp"
-#include "WeightedMoments.hpp"
+#include "WeightedAngularHistogram.hpp"
 #include "aare/NDArray.hpp"
 
 // #include "helpers/LogFiles.hpp"
@@ -283,15 +283,12 @@ class AngleCalibration {
      * @brief compares multiple base peak ROIS from different acquisitions and
      * calculate error based on goodness_of_fit and weighted
      * average
-     * @param weighted_sums weighted photon counts of order 0-2 eg. order k: sum
-     * of photon_count_i^k*weight_i
-     * @param num_contributing_photons number of photons contributing to the
-     * fixed angle width bin
+     * @param weighted_moments weighted angular histogram containing photon
+     * counts of order 0-2 eg. order k: sum of photon_count_i^k*weight_i
      * @return similarity criterion
      */
     double chi_similarity_criterion(
-        NDView<const double, 2> weighted_sums,
-        NDView<const size_t, 1> num_contributing_photons) const;
+        const WeightedAngularHistogram &weighted_moments) const;
 
     /**
      * @brief optimizes module center distance L and angle center module

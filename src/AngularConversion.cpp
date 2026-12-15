@@ -1,7 +1,7 @@
 #include "AngularConversion.hpp"
 #include "PhotonCountCorrection.hpp"
 #include "PhotonCountProcessing.hpp"
-#include "WeightedMoments.hpp"
+#include "WeightedAngularHistogram.hpp"
 #include "logger.hpp"
 
 #include <limits>
@@ -51,8 +51,8 @@ NDArray<double, 2> convert(MythenDetector &mythen_detector,
     std::shared_ptr<MythenDetector> mythen_detector_ptr(
         &mythen_detector, [](MythenDetector *) {});
 
-    WeightedMoments weighted_moments(mythen_detector_ptr, histogram_meta_data,
-                                     bad_channels);
+    WeightedAngularHistogram weighted_moments(
+        mythen_detector_ptr, histogram_meta_data, bad_channels);
 
     ConversionPhotonCountCorrection photon_count_correction(mythen_detector_ptr,
                                                             flatfield);
@@ -79,8 +79,7 @@ NDArray<double, 2> convert(MythenDetector &mythen_detector,
         }
     }
 
-    return computeErrorandMean(weighted_moments.weighted_moments(),
-                               weighted_moments.num_contributions());
+    return weighted_moments.weighted_average_and_error();
 }
 
 NDArray<double, 2>
@@ -96,8 +95,8 @@ convert(MythenDetector &mythen_detector,
     std::shared_ptr<MythenDetector> mythen_detector_ptr(
         &mythen_detector, [](MythenDetector *) {});
 
-    WeightedMoments weighted_moments(mythen_detector_ptr, histogram_meta_data,
-                                     bad_channels);
+    WeightedAngularHistogram weighted_moments(
+        mythen_detector_ptr, histogram_meta_data, bad_channels);
 
     ConversionPhotonCountCorrection photon_count_correction(mythen_detector_ptr,
                                                             flatfield);
@@ -117,47 +116,7 @@ convert(MythenDetector &mythen_detector,
                                           photon_count_correction);
     }
 
-    return computeErrorandMean(weighted_moments.weighted_moments(),
-                               weighted_moments.num_contributions());
-}
-
-NDArray<double, 2>
-computeErrorandMean(const NDView<const double, 2> weighted_moments,
-                    const NDView<const size_t, 1> num_contributing_photons) {
-
-    const ssize_t new_num_bins = weighted_moments.shape(0);
-
-    NDArray<double, 2> fixed_angle_width_bins_photon_counts(
-        std::array<ssize_t, 2>{new_num_bins, 2},
-        -1.0); // first dimension photon counts, second dimension error
-
-    // divide by statistial weight
-    for (ssize_t i = 0; i < weighted_moments.shape(0); ++i) {
-
-        if (weighted_moments(i, 1) > -1.0 && num_contributing_photons(i) > 0) {
-            fixed_angle_width_bins_photon_counts(i, 0) =
-                weighted_moments(i, 0) < std::numeric_limits<double>::epsilon()
-                    ? 0.0
-                    : weighted_moments(i, 1) /
-                          weighted_moments(i, 0); // weighted mean
-
-            double inverse_weights = 1. / weighted_moments(i, 0);
-
-            double goodness_of_fit =
-                num_contributing_photons(i) == 1
-                    ? 0.0
-                    : (weighted_moments(i, 2) - weighted_moments(i, 1) *
-                                                    weighted_moments(i, 1) *
-                                                    inverse_weights) /
-                          (num_contributing_photons(i) -
-                           1); // calculates chi value for optimal
-
-            fixed_angle_width_bins_photon_counts(i, 1) = std::sqrt(
-                goodness_of_fit * inverse_weights); // scale by variance
-        }
-    }
-
-    return fixed_angle_width_bins_photon_counts;
+    return weighted_moments.weighted_average_and_error();
 }
 
 } // namespace angcal

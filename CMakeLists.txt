@@ -225,8 +225,9 @@ set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/MythenDetector.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountProcessing.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountCorrection.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/WeightedMoments.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/WeightedAngularHistogram.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationPublisher.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/HistogramMetaData.hpp
 ) 
 
 set(SourceFiles 
@@ -236,7 +237,7 @@ set(SourceFiles
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Parameters.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MythenDetector.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/MythenFileReader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/WeightedMoments.cpp 
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/WeightedAngularHistogram.cpp 
 )
 
 if(ANGCAL_STREAMING)

@@ -1,4 +1,5 @@
 #pragma once
+#include "HistogramMetaData.hpp"
 #include "MythenDetector.hpp"
 #include "PhotonCountCorrection.hpp"
 #include "aare/NDArray.hpp"
@@ -10,32 +11,6 @@ namespace angcal {
 
 using namespace aare;
 
-/**
- * @brief describes the fixed angle width histogram the photon counts are
- * redistributed to
- */
-struct HistogramMetaData {
-
-    HistogramMetaData(std::tuple<double, double> angular_range_ = {-180.0,
-                                                                   180.0},
-                      double bin_width_ = 0.0036)
-        : angular_range{angular_range_}, bin_width{bin_width_} {};
-
-    /// @brief (min_angle, max_angle) angular range for conversion [degrees]
-    std::tuple<double, double> angular_range{-180.0, 180.0};
-
-    /// @brief bin width of fixed angle width histogram [degrees]
-    double bin_width{0.0036};
-
-    /// @brief number of bins in fixed angle width histogram
-    ssize_t num_fixed_angle_width_bins() const {
-        return static_cast<ssize_t>(
-            std::ceil(std::get<1>(angular_range) / bin_width) -
-            std::floor(std::get<0>(angular_range) /
-                       bin_width)); // TODO: in num_bins_in_base_peak its + 1
-    }
-};
-
 enum MythenParameters : uint8_t { BCPARAMETERS = 0, DGPARAMETERS = 1 };
 
 // should not be used as a standalone class
@@ -46,17 +21,17 @@ enum MythenParameters : uint8_t { BCPARAMETERS = 0, DGPARAMETERS = 1 };
  * weighted_moments weighted photon counts of order 0-2 eg. order k:
  * sum of photon_count_i^k*weight_i counts for fixed angle width bin and the
  */
-class WeightedMoments {
+class WeightedAngularHistogram {
   public:
     /**
-     * @brief constructor for WeightedMoments
+     * @brief constructor for WeightedAngularHistogram
      * @param det shared pointer to the MythenDetector
      * @param hist histogram metadata for fixed angle width histogram
      * @param bad_channels view of bad channels for the detector
      */
-    WeightedMoments(std::shared_ptr<MythenDetector> det,
-                    const HistogramMetaData &hist,
-                    NDView<const bool, 1> bad_channels);
+    WeightedAngularHistogram(std::shared_ptr<MythenDetector> det,
+                             const HistogramMetaData &hist,
+                             NDView<const bool, 1> bad_channels);
 
     /**
      * @brief accumulate a single frame of photon counts into the fixed angle
@@ -81,7 +56,7 @@ class WeightedMoments {
                           const double detector_angle,
                           const PhotonCountCorrection &photon_correction);
 
-    WeightedMoments &operator+=(const WeightedMoments &other);
+    WeightedAngularHistogram &operator+=(const WeightedAngularHistogram &other);
 
     /**
      * @brief resets the weighted moments and number of contributions to initial
@@ -100,6 +75,63 @@ class WeightedMoments {
     NDView<const size_t, 1> num_contributions() const {
         return m_num_contributions.view();
     };
+
+    /**
+     * @brief computes the weighted average for each fixed angle bin
+     * @return NDArray of size (num_bins) containing the weighted average
+     * (-1.0 for bins without contributions)
+     */
+    NDArray<double, 1> weighted_average() const;
+
+    /**
+     * @brief computes the weighted average and error for each fixed angle bin
+     * @return NDArray of size (num_bins, 2) containing the weighted average and
+     * error
+     * (-1.0 for bins without contributions)
+     */
+    NDArray<double, 2> weighted_average_and_error() const;
+
+    /**
+     * @brief computes the weighted average for a specific fixed angle bin
+     * @param bin_index index of the fixed angle bin
+     * @return weighted average for the bin (-1.0 if no contributions)
+     */
+    inline double weighted_average(const size_t bin_index) const {
+
+        if (m_weighted_moments(bin_index, 1) > -1.0 &&
+            m_num_contributions(bin_index) > 0) {
+            return m_weighted_moments(bin_index, 0) <
+                           std::numeric_limits<double>::epsilon()
+                       ? 0.0
+                       : m_weighted_moments(bin_index, 1) /
+                             m_weighted_moments(bin_index, 0); // weighted mean
+        }
+        return -1.0;
+    }
+
+    /**
+     * @brief computes the squared error for a specific fixed angle bin
+     * @param bin_index index of the fixed angle bin
+     * @return squared error for the bin (0.0 if no contributions)
+     */
+    inline double error(const size_t bin_index) const {
+        // TODO: error calculation for now just zero
+        double inverse_weights = m_weighted_moments(bin_index, 0) <
+                                         std::numeric_limits<double>::epsilon()
+                                     ? 0.0
+                                     : 1. / m_weighted_moments(bin_index, 0);
+
+        double goodness_of_fit =
+            m_num_contributions(bin_index) == 1
+                ? 0.0
+                : (m_weighted_moments(bin_index, 2) -
+                   m_weighted_moments(bin_index, 1) *
+                       m_weighted_moments(bin_index, 1) * inverse_weights) /
+                      (m_num_contributions(bin_index) -
+                       1); // calculates chi value for optimal
+
+        return goodness_of_fit * inverse_weights; // scale by variance
+    }
 
   private:
     /**
@@ -137,7 +169,7 @@ class WeightedMoments {
 };
 
 template <MythenParameters MP, typename PhotonCountCorrection, typename>
-void WeightedMoments::accumulate_frame(
+void WeightedAngularHistogram::accumulate_frame(
     NDView<const uint32_t, 1> photon_counts, const size_t module_index,
     const double detector_angle,
     const PhotonCountCorrection &photon_correction) {

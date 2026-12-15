@@ -16,7 +16,7 @@ using namespace aare;
 /**
  * @brief base callable for correcting the photon counts of a single strip
  * before they are redistributed to the fixed angle width histogram (see
- * WeightedMoments::accumulate_frame)
+ * WeightedAngularHistogram::accumulate_frame)
  * derived structs implement the actual correction
  * chain in operator()
  * Note: non owning - mythen_detector and flatfield have to outlive the object

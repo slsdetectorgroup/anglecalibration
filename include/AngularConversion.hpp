@@ -3,56 +3,12 @@
 #include <cmath>
 
 #include "MythenDetector.hpp"
-#include "WeightedMoments.hpp"
+#include "WeightedAngularHistogram.hpp"
 #include "aare/NDArray.hpp"
 
 namespace angcal {
 
 using namespace aare;
-
-/**
- * @brief correct and redistributes photon counts of one module to fixed angle
- * width bins
- * @param mythen_detector detector geometry and specifications
- * @param histogram_meta_data angular range and bin width of fixed angle width
- * histogram
- * @param bad_channels bad channels of detector (num_strips,)
- * @param flatfield normalized flatfield (num_strips, 2)
- * @param scale_factor scale factor for incident intensity correction
- * @param module_index index of module
- * @param frame photon counts of acquisition (num_strips,)
- * @param detector_angle detector axis motor position [degrees]
- * @param exposure_time exposure time [seconds]
- * @param incident_intensity incident intensity [photons/second]
- * @param weighted_moments accumulated weighted photon counts of order 0-2
- * per fixed angle width bin
- * @param num_contributing_photons accumulated number of photons
- * contributing to each fixed angle width bin
- */
-void process_photon_counts(const MythenDetector &mythen_detector,
-                           const HistogramMetaData &histogram_meta_data,
-                           const NDView<const bool, 1> bad_channels,
-                           const NDView<const double, 2> flatfield,
-                           const double scale_factor, const size_t module_index,
-                           const NDView<uint32_t, 1> frame,
-                           const double detector_angle,
-                           const double exposure_time,
-                           const uint64_t incident_intensity,
-                           NDView<double, 2> weighted_moments,
-                           NDView<size_t, 1> num_contributing_photons);
-
-/**
- * @brief compute weighted mean and its standard deviation per fixed angle
- * width bin
- * @param weighted_moments accumulated weighted photon counts of order 0-2
- * (num_bins, 3)
- * @param num_contributing_photons number of photons contributing to each bin
- * @return (num_bins, 2) first column weighted mean, second column standard
- * deviation (-1.0 for bins without contributions)
- */
-NDArray<double, 2>
-computeErrorandMean(const NDView<const double, 2> weighted_moments,
-                    const NDView<const size_t, 1> num_contributing_photons);
 
 /**
  * @brief convert frames of photon counts to a diffraction pattern

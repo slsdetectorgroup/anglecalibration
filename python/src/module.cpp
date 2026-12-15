@@ -6,7 +6,7 @@
 #include "bind_MythenDetector.hpp"
 #include "bind_MythenFileReader.hpp"
 #include "bind_Parameters.hpp"
-#include "bind_WeightedMoments.hpp"
+#include "bind_WeightedAngularHistogram.hpp"
 
 // Pybind stuff
 #include <pybind11/pybind11.h>
@@ -32,5 +32,5 @@ PYBIND11_MODULE(_angcal, m) {
     define_MythenFrame_bindings(m);
     define_MythenFileReader_bindings(m);
     define_Parameters_binding(m);
-    define_WeightedMoments_binding(m);
+    define_WeightedAngularHistogram_binding(m);
 }
