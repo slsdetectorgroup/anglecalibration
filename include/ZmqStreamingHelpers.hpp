@@ -4,7 +4,7 @@
 #include "aare/NDView.hpp"
 #include <nlohmann/json.hpp>
 
-using json = nlohmann::ordered_json;
+using json = nlohmann::json;
 using namespace aare;
 
 namespace angcal {

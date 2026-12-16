@@ -1,9 +1,29 @@
 #include "CalibrationPublisher.hpp"
+
+#include "CalibrationStep.hpp"
+#include "ZmqStreamingHelpers.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;
 
 void define_CalibrationPublisher_binding(py::module &m) {
+
+    py::enum_<CalibrationStage>(m, "CalibrationStage", R"(
+        Optimization stage of the angle calibration.
+        )")
+        .value("COUPLED_PARAMETERS", CalibrationStage::COUPLED_PARAMETERS,
+               "optimization of module center distance L and angle delta")
+        .value("OFFSET", CalibrationStage::OFFSET,
+               "optimization of angle between module center and beam (psi)");
+
+    py::enum_<MessageType>(m, "MessageType", R"(
+        Message type sent by the CalibrationPublisher.
+        )")
+        .value("SETUP", MessageType::SETUP, "setup message")
+        .value("CALIBRATIONSTEP", MessageType::CALIBRATIONSTEP,
+               "calibration step message")
+        .value("FINISHED", MessageType::FINISHED, "finished message");
+
     py::class_<CalibrationPublisher>(m, "CalibrationPublisher", R"(
         streams the calibration process over ZeroMQ to an observer e.g. the
         :py:class:`~angcal.CalibrationViewer`. Pass it to

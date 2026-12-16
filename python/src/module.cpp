@@ -33,6 +33,6 @@ PYBIND11_MODULE(_angcal, m) {
     define_MythenFrame_bindings(m);
     define_MythenFileReader_bindings(m);
     define_Parameters_binding(m);
-    define_CalibrationPhotonCountCorrection_binding(m);
+    define_PhotonCountCorrection_binding(m);
     define_WeightedAngularHistogram_binding(m);
 }
