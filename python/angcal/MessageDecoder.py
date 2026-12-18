@@ -15,16 +15,15 @@ from enum import IntEnum
 
 import numpy as np
 
-from angcal import HistogramMetaData, MythenDetector
+from angcal import HistogramMetaData, MythenDetector, CalibrationStage, MessageType
+
+import math
 
 
-class MessageType(IntEnum):
-    """MessageType in ZmqStreamingHelpers.hpp"""
-
-    SETUP = 0
-    CALIBRATIONSTEP = 1
-    FINISHED = 2
-
+# TODO: check if already defined in aare 
+def _as_float(value):
+    """JSON encodes inf/nan as null"""
+    return math.nan if value is None else float(value)
 
 class DecodingError(Exception):
     pass
@@ -71,10 +70,10 @@ class SetupMessage:
         )
         bc_parameters = _decode_array(detector_fields["BCparameters"], arrays[1])
 
-        self.detector = MythenDetector(bc_parameters)
+        self.mythen_detector = MythenDetector(bc_parameters)
         for name in self._DETECTOR_PROPERTIES:
             if name in detector_fields:
-                setattr(self.detector, name, float(detector_fields[name]))
+                setattr(self.mythen_detector, name, float(detector_fields[name]))
 
         histogram_fields = fields["histogram_meta_data"]
         self.histogram_meta_data = HistogramMetaData(
@@ -107,11 +106,11 @@ class StepMessage:
         fields = header["fields"]
         step = fields["calibration_step"]
 
-        self.stage = int(step["stage"])
-        self.module_index = int(step["module_index"])
-        self.iteration = int(step["iteration"])
-        self.chi_similarity = step["chi_similarity"]  # None if inf/nan
-        self.difference_peak_centers = step["difference_peak_centers"]  # None if inf/nan
+        self.stage : CalibrationStage = CalibrationStage(int(step["stage"]))
+        self.module_index : int = int(step["module_index"])
+        self.iteration : int = int(step["iteration"])
+        self.chi_similarity : float = _as_float(step["chi_similarity"])  # None if inf/nan
+        self.difference_peak_centers : float = _as_float(step["difference_peak_centers"])  # None if inf/nan
 
         self.bc_parameters = _decode_array(step["bc_parameters"], arrays[0])
         self.frames_with_base_peak_overlap = _decode_array(
@@ -147,7 +146,7 @@ class FinishedMessage:
 def decode_message(message : list[bytes]) -> SetupMessage | StepMessage | FinishedMessage: 
     header = json.loads(bytes(message[0]))
     try:
-        message_type = int(header["message_type"])
+        message_type : MessageType = MessageType(int(header["message_type"]))
     except KeyError:
         raise DecodingError("JSON is missing required field: message_type")
 
