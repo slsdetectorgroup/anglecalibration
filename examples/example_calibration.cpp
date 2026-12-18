@@ -1,6 +1,5 @@
 #include "AngleCalibration.hpp"
 #include "AngularConversion.hpp"
-#include "PlotHelpers.hpp"
 #include "aare/File.hpp"
 #include "logger.hpp"
 #include "utils.hpp"
@@ -101,9 +100,6 @@ int main() {
 
     LOG(TLogLevel::logDEBUG) << "selecting base peak";
 
-    // select_base_peak(std::make_shared<AngleCalibration>(anglecalibration),
-    // mythen_file_reader, filelist, 0);
-
     // take a tabulated peak as base peak
     // or take a base peak for module 0 that is well inside the detector range
     // and not at the module boundaries
@@ -114,17 +110,7 @@ int main() {
 
     anglecalibration.set_base_peak_ROI_width(0.18);
 
-    // plot everything redistributed to fixed angle width bins
-    PlotHelper plotter(mythen_detector_ptr,
-                       anglecalibration.get_angular_range(),
-                       anglecalibration.get_histogram_bin_width());
-
     auto [test_header, test_frame] = mythen_file_reader.read_frame(209);
-
-    // plot some stuff
-    double test_frame_angle =
-        test_header
-            .detector_angle; // mythen_file_reader->read_detector_angle(test_frame_name);
 
     HistogramMetaData histogram_meta_data{
         anglecalibration.get_angular_range(),
@@ -138,14 +124,6 @@ int main() {
         test_header.detector_angle, test_header.incident_intensity,
         test_header.exposure_time, anglecalibration.get_bad_channels(),
         flat_field_ptr->get_normalized_flatfield_view(), scale_factor);
-
-    plotter.plot_diffraction_pattern(
-        module_redistributed_to_fixed_angle_bins.view(), 1, test_frame_angle);
-
-    // plot base peak for one module
-    plotter.plot_base_peak(module_redistributed_to_fixed_angle_bins.view(),
-                           base_peak_angle,
-                           anglecalibration.get_base_peak_ROI_width());
 
     mythen_file_reader.seek(0); // reset to first frame
 

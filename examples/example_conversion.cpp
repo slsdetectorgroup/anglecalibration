@@ -90,10 +90,4 @@ int main() {
         *mythen_detector_ptr, histogram_meta_data, frames.view(),
         detector_angles.view(), incident_intensities.view(), exposure_time,
         bad_channels.view(), flatfield.view(), scale_factor);
-
-    // plot
-    PlotHelper plotter(mythen_detector_ptr, histogram_meta_data.angular_range,
-                       histogram_meta_data.bin_width);
-
-    plotter.plot_diffraction_pattern(redistributed_photon_counts.view());
 }

@@ -13,6 +13,13 @@ include(CMakeFindDependencyMacro)
 #List dependencies
 find_dependency(aare)
 find_dependency(HDF5)
+if(NOT TARGET fmt::fmt)
+    find_dependency(fmt)
+endif()
+if(@ANGCAL_STREAMING@ AND NOT TARGET nlohmann_json::nlohmann_json)
+    find_dependency(nlohmann_json 3.11)
+endif()
+@ANGCAL_ZMQ_FIND_DEPENDENCY@
 
 set_and_check(@PROJECT_NAME_UPPER@_CMAKE_INCLUDE_DIRS "@PACKAGE_CMAKE_INSTALL_DIR@")
 

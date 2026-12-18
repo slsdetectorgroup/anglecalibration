@@ -46,16 +46,7 @@ option(ANGCAL_FETCH_AARE "Use FetchContent to download aare from github" ON)
 option(ANGCAL_FETCH_CATCH "Use FetchContent to download catch2" ON)
 option(ANGCAL_FETCH_PYBIND11 "Use FetchContent to download pybind11" ON)
 option(ANGCAL_STREAMING "Stream the calibration process over ZeroMQ to the CalibrationViewer (requires libzmq)" OFF)
-option(ANGCAL_FETCH_ZMQ "Use FetchContent (through aare) to download libzmq, otherwise use the system/conda installation (only used with ANGCAL_STREAMING)" OFF)
-
-
-if(ANGCAL_STREAMING AND ANGCAL_FETCH_ZMQ)
-    if(NOT ANGCAL_FETCH_AARE)
-        message(FATAL_ERROR "ANGCAL_FETCH_ZMQ requires ANGCAL_FETCH_AARE=ON (libzmq is fetched through aare)")
-    endif()
-    set(AARE_ZMQ ON CACHE BOOL "Fetch or find ZeroMQ" FORCE)
-    set(AARE_FETCH_ZMQ ON CACHE BOOL "Use FetchContent to download libzmq" FORCE)
-endif()
+option(ANGCAL_FETCH_ZMQ "Use FetchContent to download libzmq from github, otherwise use the system/conda installation (only used with ANGCAL_STREAMING)" OFF)
 
 if(ANGCAL_FETCH_AARE)
     FetchContent_Declare(aare GIT_REPOSITORY https://github.com/slsdetectorgroup/aare
@@ -84,6 +75,15 @@ else()
 
 endif()
 
+# fmt and nlohmann_json are usually provided by aare, only look for them if not
+if(NOT TARGET fmt::fmt)
+    find_package(fmt REQUIRED)
+endif()
+
+if(ANGCAL_STREAMING AND NOT TARGET nlohmann_json::nlohmann_json)
+    find_package(nlohmann_json 3.11 REQUIRED)
+endif()
+
 if(ANGCAL_FETCH_HDF5)
     message(FATAL_ERROR "Fetching HDF5 via FetchContent is not supported here. Please install it via your system. 
     For Ubuntu: sudo apt install libhdf5-dev
@@ -104,11 +104,50 @@ endif()
 # ZeroMQ - used to stream the calibration process to the CalibrationViewer
 set(ANGCAL_ZMQ_TARGET "")
 set(ANGCAL_ZMQ_FIND_DEPENDENCY "")
+set(ANGCAL_ZMQ_FETCHED OFF)
 if(NOT ANGCAL_STREAMING)
     message(STATUS "Streaming of calibration process disabled (ANGCAL_STREAMING=OFF)")
+elseif(TARGET libzmq-static)
+    # already provided, e.g. by a parent project
+    message(STATUS "Using already available ZeroMQ target libzmq-static")
+    set(ANGCAL_ZMQ_TARGET libzmq-static)
+elseif(TARGET libzmq)
+    message(STATUS "Using already available ZeroMQ target libzmq")
+    set(ANGCAL_ZMQ_TARGET libzmq)
 elseif(ANGCAL_FETCH_ZMQ)
-    set(ANGCAL_ZMQ_TARGET aare::zmq)
-    set(ANGCAL_ZMQ_FIND_DEPENDENCY "")
+    FetchContent_Declare(
+        libzmq
+        GIT_REPOSITORY https://github.com/zeromq/libzmq.git
+        GIT_TAG v4.3.5
+        GIT_SHALLOW TRUE
+    )
+    # build only the static library
+    set(BUILD_TESTS OFF CACHE BOOL "Switch off libzmq test build")
+    set(BUILD_SHARED OFF CACHE BOOL "Switch off libzmq shared libs")
+    set(WITH_PERF_TOOL OFF CACHE BOOL "")
+    set(ENABLE_CPACK OFF CACHE BOOL "")
+    set(ENABLE_CLANG OFF CACHE BOOL "")
+    set(ENABLE_CURVE OFF CACHE BOOL "")
+    set(ENABLE_DRAFTS OFF CACHE BOOL "")
+
+    # Populate + add_subdirectory(EXCLUDE_FROM_ALL) to keep libzmq's own install rules out
+    cmake_policy(PUSH)
+    if(POLICY CMP0169)
+        cmake_policy(SET CMP0169 OLD)
+    endif()
+    FetchContent_GetProperties(libzmq)
+    if(NOT libzmq_POPULATED)
+        FetchContent_Populate(libzmq)
+        # libzmq 4.3.5 requires cmake 2.8.12 which is rejected by CMake >= 4
+        set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+        add_subdirectory(${libzmq_SOURCE_DIR} ${libzmq_BINARY_DIR} EXCLUDE_FROM_ALL)
+        unset(CMAKE_POLICY_VERSION_MINIMUM)
+    endif()
+    cmake_policy(POP)
+
+    message(STATUS "Fetched ZeroMQ v4.3.5")
+    set(ANGCAL_ZMQ_TARGET libzmq-static)
+    set(ANGCAL_ZMQ_FETCHED ON)
 else()
     find_package(ZeroMQ 4 CONFIG QUIET)
     if(TARGET libzmq)
@@ -255,9 +294,11 @@ add_library(angle_calibration STATIC ${SourceFiles})
 target_include_directories(angle_calibration PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>" 
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
-target_link_libraries(angle_calibration PUBLIC aare_core HDF5::HDF5 PRIVATE compiler_flags ${ANGCAL_ZMQ_TARGET}) 
-
-add_subdirectory(plotting)
+target_link_libraries(angle_calibration PUBLIC aare_core HDF5::HDF5 fmt::fmt PRIVATE compiler_flags ${ANGCAL_ZMQ_TARGET})
+if(ANGCAL_STREAMING)
+    # nlohmann/json is included in the public header ZmqStreamingHelpers.hpp
+    target_link_libraries(angle_calibration PUBLIC nlohmann_json::nlohmann_json)
+endif()
 
 get_property(allTargets DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY BUILDSYSTEM_TARGETS)
 message(STATUS "Available targets: ${allTargets}")
