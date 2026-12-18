@@ -457,6 +457,7 @@ void AngleCalibration::optimize_offset_parameter(
                 calib_step.difference_peak_centers = next_difference_in_peaks;
                 calib_step.bc_parameters =
                     m_mythen_detector->get_BCparameters();
+
                 publisher->send_step(calib_step);
             }
 
@@ -1063,10 +1064,6 @@ void AngleCalibration::calibrate(const NDView<uint32_t, 2> frames,
 
     const auto t0 = std::chrono::steady_clock::now();
 
-    calibrate_coupled_parameters(module_index, frames_with_base_peak_overlap,
-                                 detector_angles_with_base_peak_overlap,
-                                 publisher);
-
     if (module_index > 0) {
 
         try {
@@ -1085,11 +1082,19 @@ void AngleCalibration::calibrate(const NDView<uint32_t, 2> frames,
             module_index - 1, frames_with_base_peak_overlap_prev_module,
             detector_angles_with_base_peak_overlap_prev_module, publisher);
 
+        calibrate_coupled_parameters(
+            module_index, frames_with_base_peak_overlap,
+            detector_angles_with_base_peak_overlap, publisher);
+
         calibrate_offset(module_index, frames_with_base_peak_overlap,
                          detector_angles_with_base_peak_overlap,
                          frames_with_base_peak_overlap_prev_module,
                          detector_angles_with_base_peak_overlap_prev_module,
                          publisher);
+    } else {
+        calibrate_coupled_parameters(
+            module_index, frames_with_base_peak_overlap,
+            detector_angles_with_base_peak_overlap, publisher);
     }
 
     const auto t1 = std::chrono::steady_clock::now();
