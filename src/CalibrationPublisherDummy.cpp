@@ -12,8 +12,7 @@ CalibrationPublisher::CalibrationPublisher() {
         "support is disabled. Enable with -DANGCAL_STREAMING=ON");
 };
 
-CalibrationPublisher::CalibrationPublisher(
-    const std::string &endpoint, [[maybe_unused]] const int send_timeout_ms)
+CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
     : m_endpoint(endpoint) {
 
     throw std::logic_error(

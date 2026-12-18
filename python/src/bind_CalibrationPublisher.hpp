@@ -32,15 +32,16 @@ void define_CalibrationPublisher_binding(py::module &m) {
         (see ``angcal.streaming_supported``).
         )")
         .def(py::init<>())
-        .def(py::init<const std::string &, int>(), py::arg("endpoint"),
-             py::arg("send_timeout_ms") = 5000, R"(
+        .def(py::init<const std::string &>(), py::arg("endpoint"), R"(
+             Sends block until the observer has taken the previous message,
+             so the calibration runs at the pace of the observer and no
+             message is lost. If the observer disconnects (e.g. the window is
+             closed), streaming is disabled and the calibration continues.
+
              Parameters
              ----------
              endpoint : str
                  ZMQ endpoint the observer binds to e.g. "tcp://127.0.0.1:5555"
-             send_timeout_ms : int
-                 timeout for sending a message [ms]. If the observer does not
-                 receive a message in time, streaming is disabled.
              )")
         .def_property_readonly("endpoint", &CalibrationPublisher::endpoint,
                                "str: endpoint the publisher is connected to")

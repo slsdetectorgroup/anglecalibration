@@ -37,11 +37,13 @@ class CalibrationPublisher {
      * @brief connects to the observer
      * @param endpoint ZMQ endpoint the observer binds to e.g.
      * "tcp://127.0.0.1:5555"
-     * @param send_timeout_ms timeout for sending a message [ms]. If the
-     * observer does not receive a message in time, streaming is disabled.
+     *
+     * Sends block until the observer has taken the previous message, so the
+     * calibration runs at the pace of the observer and no message is lost.
+     * If the observer disconnects (e.g. the window is closed), streaming is
+     * disabled and the calibration continues without it.
      */
-    explicit CalibrationPublisher(const std::string &endpoint,
-                                  int send_timeout_ms = 5000);
+    explicit CalibrationPublisher(const std::string &endpoint);
 
     ~CalibrationPublisher();
 
@@ -97,12 +99,28 @@ class CalibrationPublisher {
     template <typename... NDViews>
     void send_message(const std::string_view json_header, NDViews... arrays);
 
+    /**
+     * @brief blocks until the socket can take the next message
+     * @return false if the observer disconnected or the wait was interrupted
+     * by a signal
+     */
+    bool wait_until_writable();
+
+    /// @brief reads all pending monitor events, true if the observer
+    /// disconnected
+    bool observer_disconnected();
+
+    /// @brief disables streaming, pending messages are dropped on close
+    void deactivate(const std::string &reason);
+
     std::string m_endpoint{
         "tcp://127.0.0.1:5555"}; // TODO: maybe should be a struct
     // TODO: actually only set the port use localhost
     bool m_active{false};
     void *m_context{nullptr};
     void *m_socket{nullptr};
+    /// @brief PAIR socket receiving the connection events of m_socket
+    void *m_monitor{nullptr};
 };
 
 } // namespace angcal

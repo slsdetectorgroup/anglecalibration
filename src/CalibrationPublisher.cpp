@@ -9,23 +9,28 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <thread>
 #include <zmq.h>
 
 namespace angcal {
 
-/// @brief maximum number of queued messages before send blocks
-constexpr int send_high_water_mark = 64; // TODO: should be member functions?
+/// @brief maximum number of queued messages before send blocks - keeps the
+/// calibration in step with the observer
+constexpr int send_high_water_mark = 1;
 
 /// @brief time pending messages are kept after closing the socket [ms]
 constexpr int linger_ms = 2000;
 
+/// @brief connection events of the PUSH socket that are monitored
+constexpr int monitored_events = ZMQ_EVENT_DISCONNECTED;
+
 CalibrationPublisher::CalibrationPublisher() : m_active(false){};
 
-CalibrationPublisher::CalibrationPublisher(const std::string &endpoint,
-                                           const int send_timeout_ms)
+CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
     : m_endpoint(endpoint), m_active(true) {
 
     m_context = zmq_ctx_new();
@@ -45,12 +50,31 @@ CalibrationPublisher::CalibrationPublisher(const std::string &endpoint,
 
     zmq_setsockopt(m_socket, ZMQ_SNDHWM, &send_high_water_mark,
                    sizeof(send_high_water_mark));
-    zmq_setsockopt(m_socket, ZMQ_SNDTIMEO, &send_timeout_ms,
-                   sizeof(send_timeout_ms));
     zmq_setsockopt(m_socket, ZMQ_LINGER, &linger_ms, sizeof(linger_ms));
+
+    // the monitor reports when the observer disconnects, a blocked send
+    // would otherwise wait forever
+    const std::string monitor_endpoint = fmt::format(
+        "inproc://angcal-publisher-monitor-{}", static_cast<void *>(this));
+    m_monitor = zmq_socket(m_context, ZMQ_PAIR);
+    if (m_monitor == nullptr ||
+        zmq_socket_monitor(m_socket, monitor_endpoint.c_str(),
+                           monitored_events) != 0 ||
+        zmq_connect(m_monitor, monitor_endpoint.c_str()) != 0) {
+        const std::string error = zmq_strerror(zmq_errno());
+        if (m_monitor != nullptr) {
+            zmq_close(m_monitor);
+        }
+        zmq_close(m_socket);
+        zmq_ctx_term(m_context);
+        throw std::runtime_error(
+            LOCATION + fmt::format("could not monitor ZMQ socket: {}", error));
+    }
 
     if (zmq_connect(m_socket, endpoint.c_str()) != 0) {
         const std::string error = zmq_strerror(zmq_errno());
+        zmq_socket_monitor(m_socket, nullptr, 0);
+        zmq_close(m_monitor);
         zmq_close(m_socket);
         zmq_ctx_term(m_context);
         throw std::runtime_error(
@@ -63,9 +87,78 @@ CalibrationPublisher::CalibrationPublisher(const std::string &endpoint,
 }
 
 CalibrationPublisher::~CalibrationPublisher() {
-    // waits at most linger_ms for pending messages to be delivered
+    if (m_context == nullptr) {
+        return; // default constructed
+    }
+    zmq_socket_monitor(m_socket, nullptr, 0);
+    zmq_close(m_monitor);
+    // waits at most linger_ms for pending messages to be delivered (0 if
+    // the observer disconnected)
     zmq_close(m_socket);
     zmq_ctx_term(m_context);
+}
+
+void CalibrationPublisher::deactivate(const std::string &reason) {
+    m_active = false;
+    // nobody receives the pending messages - do not wait for them on close
+    const int no_linger = 0;
+    zmq_setsockopt(m_socket, ZMQ_LINGER, &no_linger, sizeof(no_linger));
+    LOG(TLogLevel::logWARNING) << fmt::format(
+        "calibration streaming to {} disabled: {} - calibration continues",
+        m_endpoint, reason);
+}
+
+bool CalibrationPublisher::observer_disconnected() {
+    bool disconnected = false;
+    // each event is a two part message: (uint16 event, uint32 value), address
+    while (true) {
+        zmq_msg_t event_part;
+        zmq_msg_init(&event_part);
+        if (zmq_msg_recv(&event_part, m_monitor, ZMQ_DONTWAIT) < 0) {
+            zmq_msg_close(&event_part);
+            break; // no more pending events
+        }
+        uint16_t event = 0;
+        if (zmq_msg_size(&event_part) >= sizeof(event)) {
+            std::memcpy(&event, zmq_msg_data(&event_part), sizeof(event));
+        }
+        zmq_msg_close(&event_part);
+
+        zmq_msg_t address_part;
+        zmq_msg_init(&address_part);
+        zmq_msg_recv(&address_part, m_monitor, 0);
+        zmq_msg_close(&address_part);
+
+        if (event == ZMQ_EVENT_DISCONNECTED) {
+            disconnected = true;
+        }
+    }
+    return disconnected;
+}
+
+bool CalibrationPublisher::wait_until_writable() {
+    zmq_pollitem_t items[] = {{m_socket, 0, ZMQ_POLLOUT, 0},
+                              {m_monitor, 0, ZMQ_POLLIN, 0}};
+    while (true) {
+        // a disconnect is reported even if the socket is still writable
+        // (messages would only be queued for a reconnect)
+        if (observer_disconnected()) {
+            deactivate("observer disconnected");
+            return false;
+        }
+        if (zmq_poll(items, 2, -1) < 0) {
+            if (zmq_errno() == EINTR) {
+                deactivate("interrupted by a signal");
+            } else {
+                deactivate(zmq_strerror(zmq_errno()));
+            }
+            return false;
+        }
+        if ((items[0].revents & ZMQ_POLLOUT) != 0 &&
+            (items[1].revents & ZMQ_POLLIN) == 0) {
+            return true;
+        }
+    }
 }
 
 // TODO: check NDViews type - special type_trait
@@ -81,14 +174,21 @@ void CalibrationPublisher::send_message(const std::string_view json_header,
                           : ZMQ_SNDMORE; // TODO: should this be one message or
                                          // the arrays are seperate messages?
 
-    // only the first part of a multipart message can block
-    if (zmq_send(m_socket, json_header.data(), json_header.size(), flags) < 0) {
-        m_active = false;
-        LOG(TLogLevel::logWARNING) << fmt::format(
-            "could not send calibration state to {} ({}) - observer not "
-            "responding, streaming is disabled",
-            m_endpoint, zmq_strerror(zmq_errno()));
-        return;
+    // only the first part of a multipart message can block: wait until the
+    // observer took the previous message (or disconnected)
+    while (true) {
+        if (!wait_until_writable()) {
+            return;
+        }
+        if (zmq_send(m_socket, json_header.data(), json_header.size(),
+                     flags | ZMQ_DONTWAIT) >= 0) {
+            break;
+        }
+        if (zmq_errno() != EAGAIN) {
+            deactivate(fmt::format("could not send message ({})",
+                                   zmq_strerror(zmq_errno())));
+            return;
+        }
     }
 
     // comma fold is evaluated left to right - the last array ends the message
@@ -100,15 +200,9 @@ void CalibrationPublisher::send_message(const std::string_view json_header,
          ...);
 
     if (!all_sent) {
-        m_active = false;
-        LOG(TLogLevel::logWARNING) << fmt::format(
-            "could not send calibration state to {} ({}) - observer not "
-            "responding, streaming is disabled",
-            m_endpoint, zmq_strerror(zmq_errno()));
-        return;
+        deactivate(fmt::format("could not send message ({})",
+                               zmq_strerror(zmq_errno())));
     }
-
-    // TODO: handle error
 }
 
 void CalibrationPublisher::send_setup(
