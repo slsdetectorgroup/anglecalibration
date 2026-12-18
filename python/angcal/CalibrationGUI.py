@@ -36,15 +36,10 @@ from angcal import MythenDetector, HistogramMetaData
 
 import numpy as np
 
+import zmq
+
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
-
-# columns of the BC parameters (BCParameters in Parameters.hpp)
-_BC_PARAMETER_NAMES = [
-    ("angle_center_module_normal", "δ"),
-    ("module_center_sample_distance", "L"),
-    ("angle_center_beam", "ψ"),
-]
 
 # highlights everything belonging to the offset stage
 _OFFSET_COLOR = (214, 39, 40)
@@ -69,6 +64,9 @@ class MessageReceiver(QtCore.QObject):
     mark 1) waits, so the calibration runs at the pace of the display and no
     message is lost. No thread or queue is needed: ``handle_message`` runs in
     the GUI thread, where Qt widgets may be accessed.
+
+    While paused (``set_paused(True)``) no message is received: it stays in the
+    socket and the publisher blocks, so the calibration waits until resumed.
     """
 
     def __init__(self, socket, handle_message, min_display_ms=400, idle_poll_ms=50, parent=None):
@@ -83,6 +81,7 @@ class MessageReceiver(QtCore.QObject):
         self._handle_message = handle_message
         self._min_display_ms = min_display_ms
         self._idle_poll_ms = idle_poll_ms
+        self._paused = False
 
         self._timer = QtCore.QTimer(self)
         self._timer.setSingleShot(True)
@@ -95,8 +94,18 @@ class MessageReceiver(QtCore.QObject):
         """stops receiving, the socket can be closed afterwards"""
         self._timer.stop()
 
+    def set_paused(self, paused):
+        """pauses (True) or resumes (False) receiving messages"""
+        self._paused = paused
+        if paused:
+            self._timer.stop()
+        else:
+            self._timer.start(0)
+
     def _receive(self):
-        import zmq  # imported by main() before
+
+        if self._paused:
+            return
 
         try:
             message = self._socket.recv_multipart(zmq.NOBLOCK)
@@ -117,6 +126,13 @@ class StepInfoPanel(QtWidgets.QWidget):
     panel with information about the current calibration step, including module index,
     coupled parameters, offset parameters, and status messages.
     """
+
+    # columns of the BC parameters (BCParameters in Parameters.hpp)
+    _BC_PARAMETER_NAMES = [
+        ("angle_center_module_normal", "δ"),
+        ("module_center_sample_distance", "L"),
+        ("angle_center_beam", "ψ"),
+    ]
 
     _INFO_FONT_SIZE = 14  # pt, font size of the info panel
 
@@ -152,6 +168,7 @@ class StepInfoPanel(QtWidgets.QWidget):
         # calibration status with one subsection per calibration stage
         _, status_box, _ = self._add_form_box(panel_layout, "<b>Calibration Status:</b>", [])
         status_form = status_box.layout()
+        self._status_html = self._NO_VALUE  # last status, restored on resume
         self._status_label = QtWidgets.QLabel(f"<b>status:</b> {self._NO_VALUE}")
         self._status_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
         self._status_label.setWordWrap(True)
@@ -169,11 +186,21 @@ class StepInfoPanel(QtWidgets.QWidget):
         ])
 
         # BC parameters of the current module
-        self._parameter_title, _, self._parameter_fields = self._add_form_box(
+        self._parameter_title, parameter_box, self._parameter_fields = self._add_form_box(
             panel_layout, f"<b>Module Parameters (module_idx: {self._NO_VALUE}):</b>",
-            [(index, f"{symbol}:", name) for index, (name, symbol) in enumerate(_BC_PARAMETER_NAMES)])
+            [(index, f"{symbol}:", name) for index, (name, symbol) in enumerate(self._BC_PARAMETER_NAMES)])
+        # color the label of the offset parameter (last BC parameter)
+        offset_label = parameter_box.layout().labelForField(
+            self._parameter_fields[len(self._BC_PARAMETER_NAMES) - 1])
+        offset_label.setStyleSheet(f"color: rgb{tuple(_OFFSET_COLOR)};")
 
         panel_layout.addStretch(1)
+
+        # pauses receiving messages - the calibration blocks until resumed
+        self.pause_button = QtWidgets.QPushButton("Pause")
+        self.pause_button.setCheckable(True)
+        self.pause_button.toggled.connect(self._on_pause_toggled)
+        panel_layout.addWidget(self.pause_button)
 
     def _add_form_box(self, layout, title, rows):
         """
@@ -257,11 +284,23 @@ class StepInfoPanel(QtWidgets.QWidget):
         self._parameter_title.setText(f"<b>Module Parameters (module_idx: {module_index}):</b>")
         if module_index < len(calibration_step.bc_parameters):
             parameters = calibration_step.bc_parameters[module_index]
-            for index in range(len(_BC_PARAMETER_NAMES)):
+            for index in range(len(self._BC_PARAMETER_NAMES)):
                 self._parameter_fields[index].setText(f"{parameters[index]:.10g}")
 
     def update_calib_status(self, html):
+        self._status_html = html
         self._status_label.setText(f"<b>status:</b> {html}")
+
+    def _on_pause_toggled(self, paused):
+        """shows the pause state, the previous status is restored on resume"""
+        self.pause_button.setText("Resume" if paused else "Pause")
+        shown = "paused" if paused else self._status_html
+        self._status_label.setText(f"<b>status:</b> {shown}")
+
+    def disable_pause(self):
+        """resumes if paused and disables the pause button (e.g. once the calibration is done)"""
+        self.pause_button.setChecked(False)
+        self.pause_button.setEnabled(False)
 
 
 class BasePeakPlots(): 
@@ -382,8 +421,9 @@ class ErrorPlot:
 class ViewerWindow(QtWidgets.QMainWindow):
     """window plotting the base peak of each frame for every calibration step"""
 
-    _COLOR_CURRENT_MODULE = (31, 119, 180)
-    _COLOR_PREV_MODULE = (255, 127, 14)
+    # viridis colormap at 0.2 (lilac blue) and 0.7 (green)
+    _COLOR_CURRENT_MODULE = (65, 68, 135)
+    _COLOR_PREV_MODULE = (122, 209, 81)
 
     def __init__(self, endpoint):
         super().__init__()
@@ -433,6 +473,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._plots.ci.layout.setRowStretchFactor(1, 1)
         self._plots.ci.layout.setRowStretchFactor(2, 1)
 
+
+    @property
+    def info_panel(self) -> StepInfoPanel:
+        return self._calibration_info_panel
 
     # --- message handling -------------------------------------------------
 
@@ -496,6 +540,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def finished(self, decoded : FinishedMessage):
         # keep the values of the last step and only mark the calibration as finished
+        self._calibration_info_panel.disable_pause()
         self._calibration_info_panel.update_calib_status("done")
         self._calibration_done = True
 
@@ -539,11 +584,6 @@ def main(argv=None):
     if pg is None:
         status.error(f"could not import pyqtgraph / Qt binding: {_QT_IMPORT_ERROR}")
         return 1
-    try:
-        import zmq
-    except ImportError as error:
-        status.error(f"could not import pyzmq: {error}")
-        return 1
 
     context = zmq.Context()
     socket = context.socket(zmq.PULL)
@@ -563,6 +603,7 @@ def main(argv=None):
         app = pg.mkQApp("angcal calibration viewer")
         window = ViewerWindow(args.endpoint)
         receiver = MessageReceiver(socket, window.process_message, min_display_ms=args.min_display_ms)
+        window.info_panel.pause_button.toggled.connect(receiver.set_paused)
         window.show()
     except Exception as error:
         socket.close()
