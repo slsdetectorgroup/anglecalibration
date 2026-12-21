@@ -5,6 +5,7 @@
 #include "MythenDetector.hpp"
 #include "aare/NDView.hpp"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,21 +30,17 @@ using namespace aare;
 class CalibrationPublisher {
   public:
     /**
-     * @brief default constructor, does not connect to any endpoint
-     */
-    explicit CalibrationPublisher();
-
-    /**
-     * @brief connects to the observer
-     * @param endpoint ZMQ endpoint the observer binds to e.g.
-     * "tcp://127.0.0.1:5555"
+     * @brief connects to the observer over tcp
+     * @param host IP address or hostname of the observer (default localhost)
+     * @param port port the observer binds to (default 5555)
      *
      * Sends block until the observer has taken the previous message, so the
      * calibration runs at the pace of the observer and no message is lost.
      * If the observer disconnects (e.g. the window is closed), streaming is
      * disabled and the calibration continues without it.
      */
-    explicit CalibrationPublisher(const std::string &endpoint);
+    CalibrationPublisher(const std::string &host = "localhost",
+                         uint16_t port = 5555);
 
     ~CalibrationPublisher();
 
@@ -52,7 +49,13 @@ class CalibrationPublisher {
     CalibrationPublisher(CalibrationPublisher &&) = delete;
     CalibrationPublisher &operator=(CalibrationPublisher &&) = delete;
 
-    /// @brief endpoint the publisher is connected to
+    /// @brief IP address or hostname of the observer
+    const std::string &host() const { return m_host; }
+
+    /// @brief port of the observer
+    uint16_t port() const { return m_port; }
+
+    /// @brief ZMQ endpoint the publisher is connected to ("tcp://host:port")
     const std::string &endpoint() const { return m_endpoint; }
 
     /// @brief false if streaming was disabled after a failed send
@@ -113,9 +116,10 @@ class CalibrationPublisher {
     /// @brief disables streaming, pending messages are dropped on close
     void deactivate(const std::string &reason);
 
-    std::string m_endpoint{
-        "tcp://127.0.0.1:5555"}; // TODO: maybe should be a struct
-    // TODO: actually only set the port use localhost
+    std::string m_host{};
+    uint16_t m_port{0};
+    /// @brief "tcp://host:port", built from m_host and m_port
+    std::string m_endpoint{};
     bool m_active{false};
     void *m_context{nullptr};
     void *m_socket{nullptr};

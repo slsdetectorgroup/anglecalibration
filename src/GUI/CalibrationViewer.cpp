@@ -44,10 +44,11 @@ std::vector<char *> to_c_array(std::vector<std::string> &strings) {
 
 } // namespace
 
-CalibrationViewer::CalibrationViewer(const std::string &endpoint,
+CalibrationViewer::CalibrationViewer(const std::string &host,
+                                     const uint16_t port,
                                      const bool wait_on_exit,
                                      const int startup_check_ms)
-    : m_endpoint(endpoint), m_wait_on_exit(wait_on_exit) {
+    : m_host(host), m_port(port), m_wait_on_exit(wait_on_exit) {
     spawn(startup_check_ms);
 }
 
@@ -70,8 +71,13 @@ void CalibrationViewer::spawn(const int startup_check_ms) {
 
     const std::string python_executable = "python";
 
-    std::vector<std::string> arguments{python_executable, "-m", viewer_module,
-                                       m_endpoint};
+    std::vector<std::string> arguments{python_executable,
+                                       "-m",
+                                       viewer_module,
+                                       "--host",
+                                       m_host,
+                                       "--port",
+                                       std::to_string(m_port)};
     auto argv = to_c_array(arguments);
 
     // fork + exec, inherits environment, stdout and stderr of the parent
@@ -100,17 +106,17 @@ void CalibrationViewer::spawn(const int startup_check_ms) {
             m_exited = true;
             throw std::runtime_error(
                 LOCATION +
-                fmt::format("calibration viewer on {} exited ({}) - check "
+                fmt::format("calibration viewer on {}:{} exited ({}) - check "
                             "that '{} -m {}' runs (requires angcal, "
                             "pyqtgraph, pyzmq and a Qt binding)",
-                            m_endpoint, exit_status_to_string(status),
+                            m_host, m_port, exit_status_to_string(status),
                             python_executable, viewer_module));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 
     LOG(TLogLevel::logDEBUG) << fmt::format(
-        "calibration viewer (pid {}) started on {}", m_pid, m_endpoint);
+        "calibration viewer (pid {}) started on {}:{}", m_pid, m_host, m_port);
 }
 
 bool CalibrationViewer::poll() {
@@ -169,7 +175,7 @@ void CalibrationViewer::close(const int grace_period_ms) {
 
 std::unique_ptr<CalibrationPublisher>
 CalibrationViewer::create_publisher() const {
-    return std::make_unique<CalibrationPublisher>(m_endpoint);
+    return std::make_unique<CalibrationPublisher>(m_host, m_port);
 }
 
 } // namespace angcal

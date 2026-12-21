@@ -27,6 +27,7 @@ import signal
 import sys
 import time
 from enum import Enum
+from socket import gethostbyname, gaierror
 
 from angcal.MessageDecoder import decode_message, DecodingError, SetupMessage, StepMessage, FinishedMessage
 from angcal import MythenParameters, CalibrationStage, WeightedAngularHistogram, CalibrationPhotonCountCorrection
@@ -424,10 +425,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
     _COLOR_CURRENT_MODULE = (65, 68, 135)
     _COLOR_PREV_MODULE = (122, 209, 81)
 
-    def __init__(self, endpoint):
+    def __init__(self, host, port):
         super().__init__()
 
-        print("Starting Calibration Viewer for endpoint:", endpoint)
+        print("Starting Calibration Viewer on host {} port {}:".format(host, port))
 
         # calibration step information 
         self._calibration_info_panel : StepInfoPanel = None 
@@ -443,10 +444,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         
         self._mythen_detector : MythenDetector = None
        
-        self._setup_main_window(endpoint)
+        self._setup_main_window(host, port)
 
-    def _setup_main_window(self, endpoint):
-        self.setWindowTitle(f"angcal calibration viewer - {endpoint}")
+    def _setup_main_window(self, host, port):
+        self.setWindowTitle(f"angcal calibration viewer - {host}:{port}")
         self.resize(1300, 750)
         
         central = QtWidgets.QWidget()
@@ -457,7 +458,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
         layout.addWidget(self._calibration_info_panel)
 
-        self._calibration_info_panel.update_calib_status(f"listening on {endpoint} ...")
+        self._calibration_info_panel.update_calib_status(f"listening on {host}:{port} ...")
 
         self._plots = pg.GraphicsLayoutWidget()
         layout.addWidget(self._plots, stretch=1)
@@ -545,7 +546,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="angcal calibration viewer display process")
-    parser.add_argument("endpoint", help="ZMQ endpoint to bind to e.g. tcp://127.0.0.1:5555")
+    parser.add_argument("--host", default="localhost", help="IP address or hostname of the display process")
+    parser.add_argument("--port", default = 5555,type=int, help="Port the display process binds to")
     parser.add_argument("--min-display-ms", type=int, default=400,
                         help="minimum time to display each calibration step [ms]")
     args = parser.parse_args(argv)
@@ -556,17 +558,23 @@ def main(argv=None):
     # buffer at most one message - the publisher waits until it was shown
     socket.setsockopt(zmq.RCVHWM, 1)
     try:
-        socket.bind(args.endpoint)
-    except zmq.ZMQError as error:
+        host_ip = gethostbyname(args.host)
+        socket.bind(f"tcp://{host_ip}:{args.port}")
+    except gaierror as error:
         socket.close()
         context.term()
-        print(f"calibration viewer: could not bind to {args.endpoint}: {error}", file=sys.stderr)
+        print(f"calibration viewer: could not resolve host {args.host}: {error}", file=sys.stderr)
+        return 1
+    except (zmq.ZMQError) as error:
+        socket.close()
+        context.term()
+        print(f"calibration viewer: could not bind to {args.host}:{args.port}: {error}", file=sys.stderr)
         return 1
 
     try:
         pg.setConfigOptions(background="w", foreground="k")
         app = pg.mkQApp("angcal calibration viewer")
-        window = ViewerWindow(args.endpoint)
+        window = ViewerWindow(args.host, args.port)
         receiver = MessageReceiver(socket, window.process_message, min_display_ms=args.min_display_ms)
         window.info_panel.pause_button.toggled.connect(receiver.set_paused)
         window.show()

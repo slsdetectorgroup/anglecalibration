@@ -6,14 +6,9 @@
 
 namespace angcal {
 
-CalibrationPublisher::CalibrationPublisher() {
-    throw std::logic_error(
-        "CalibrationPublisher is not available because streaming "
-        "support is disabled. Enable with -DANGCAL_STREAMING=ON");
-};
-
-CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
-    : m_endpoint(endpoint) {
+CalibrationPublisher::CalibrationPublisher(const std::string &host,
+                                           const uint16_t port)
+    : m_host(host), m_port(port) {
 
     throw std::logic_error(
         "CalibrationPublisher is not available because streaming "

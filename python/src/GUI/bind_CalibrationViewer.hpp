@@ -57,13 +57,13 @@ void define_CalibrationViewer_binding(py::module &m) {
             # waits here until the window is closed (wait_on_exit=True)
         )")
 
-        .def(py::init([](const std::string &endpoint, const bool wait_on_exit,
-                         const int startup_check_ms) {
+        .def(py::init([](const std::string &host, const uint16_t port,
+                         const bool wait_on_exit, const int startup_check_ms) {
                  py::gil_scoped_release release;
                  return std::make_unique<CalibrationViewer>(
-                     endpoint, wait_on_exit, startup_check_ms);
+                     host, port, wait_on_exit, startup_check_ms);
              }),
-             py::arg("endpoint") = "tcp://127.0.0.1:5555",
+             py::arg("host") = "localhost", py::arg("port") = 5555,
              py::arg("wait_on_exit") = true, py::arg("startup_check_ms") = 2000,
              R"(
              Starts the display process (``python -m angcal.CalibrationGUI``,
@@ -72,8 +72,10 @@ void define_CalibrationViewer_binding(py::module &m) {
 
              Parameters
              ----------
-             endpoint : str
-                 ZMQ endpoint the display process binds to
+             host : str
+                 IP address or hostname of the display process (default "localhost")
+             port : int
+                 Port the display process binds to (default 5555)
              wait_on_exit : bool
                  if True, leaving the ``with`` block waits until the window is
                  closed, otherwise the window is closed immediately
@@ -138,8 +140,11 @@ void define_CalibrationViewer_binding(py::module &m) {
             py::arg("grace_period_ms") = 2000,
             "Closes the display window (terminates the display process).")
 
-        .def_property_readonly("endpoint", &CalibrationViewer::endpoint,
-                               "str: endpoint the display process is bound to")
+        .def_property_readonly("host", &CalibrationViewer::host,
+                               "str: host the display process is bound to")
+
+        .def_property_readonly("port", &CalibrationViewer::port,
+                               "int: port the display process is bound to")
 
         .def_property_readonly("is_running", &CalibrationViewer::is_running,
                                "bool: True if the display window is open")

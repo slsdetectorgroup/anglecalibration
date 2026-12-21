@@ -34,7 +34,8 @@ void define_CalibrationPublisher_binding(py::module &m) {
         (see ``angcal.streaming_supported``).
         )")
         .def(py::init<>())
-        .def(py::init<const std::string &>(), py::arg("endpoint"), R"(
+        .def(py::init<const std::string &, uint16_t>(),
+             py::arg("host") = "localhost", py::arg("port") = 5555, R"(
              Sends block until the observer has taken the previous message,
              so the calibration runs at the pace of the observer and no
              message is lost. If the observer disconnects (e.g. the window is
@@ -42,8 +43,10 @@ void define_CalibrationPublisher_binding(py::module &m) {
 
              Parameters
              ----------
-             endpoint : str
-                 ZMQ endpoint the observer binds to e.g. "tcp://127.0.0.1:5555"
+             host : str
+                 IP address or hostname of the observer (default "localhost")
+             port : int
+                 Port the observer binds to (default 5555)
              )")
         .def_property_readonly("endpoint", &CalibrationPublisher::endpoint,
                                "str: endpoint the publisher is connected to")

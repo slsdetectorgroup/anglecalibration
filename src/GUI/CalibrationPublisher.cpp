@@ -18,10 +18,10 @@
 
 namespace angcal {
 
-CalibrationPublisher::CalibrationPublisher() : m_active(false){};
-
-CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
-    : m_endpoint(endpoint) {
+CalibrationPublisher::CalibrationPublisher(const std::string &host,
+                                           const uint16_t port)
+    : m_host(host), m_port(port),
+      m_endpoint(fmt::format("tcp://{}:{}", host, port)) {
 
     /// @brief maximum number of queued messages before send blocks - keeps the
     /// calibration in step with the observer
@@ -71,7 +71,8 @@ CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
             LOCATION + fmt::format("could not monitor ZMQ socket: {}", error));
     }
 
-    if (zmq_connect(m_socket, endpoint.c_str()) != 0) {
+    // ZMQ resolves hostnames on connect
+    if (zmq_connect(m_socket, m_endpoint.c_str()) != 0) {
         const std::string error = zmq_strerror(zmq_errno());
         zmq_socket_monitor(m_socket, nullptr, 0);
         zmq_close(m_monitor);
@@ -79,11 +80,11 @@ CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
         zmq_ctx_term(m_context);
         throw std::runtime_error(
             LOCATION +
-            fmt::format("could not connect to {}: {}", endpoint, error));
+            fmt::format("could not connect to {}: {}", m_endpoint, error));
     }
 
     LOG(TLogLevel::logDEBUG)
-        << fmt::format("streaming calibration process to {}", endpoint);
+        << fmt::format("streaming calibration process to {}", m_endpoint);
 
     m_active = true;
 }
