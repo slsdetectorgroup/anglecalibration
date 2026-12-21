@@ -27,8 +27,6 @@ if(ANGCAL_STREAMING)
     target_compile_definitions(_angcal PRIVATE ANGCAL_STREAMING)
 endif()
 
-target_compile_definitions(angle_calibration PUBLIC ANGCAL_PYTHON)
-
 # List of python files to be copied to the build directory
 set( PYTHON_FILES
     angcal/__init__.py

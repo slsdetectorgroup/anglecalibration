@@ -1,13 +1,13 @@
 """
 Display process of :py:class:`angcal.CalibrationViewer`.
 
-Started by the C++ ``CalibrationViewer`` as::
+Spawned by the C++ ``CalibrationViewer`` or started standalone as::
 
-    python -m angcal.CalibrationGUI <endpoint> --status-fd <fd>
+    python -m angcal.CalibrationGUI <endpoint>
 
 Binds a ZMQ PULL socket to ``endpoint``, receives the messages sent by a
-``CalibrationPublisher`` and plots them with pyqtgraph. Reports ``READY`` (or
-``ERROR <message>``) on the file descriptor ``fd`` once the socket is bound.
+``CalibrationPublisher`` and plots them with pyqtgraph. Errors are printed to
+stderr and the process exits with a non-zero exit code.
 
 The next message is only received once the previous one was shown (see
 ``MessageReceiver``). The publisher blocks until then, so the calibration runs
@@ -23,7 +23,6 @@ following parts are the raw (C-order) arrays in the order given by
 import argparse
 import json
 import math
-import os
 import signal
 import sys
 import time
@@ -544,46 +543,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._calibration_info_panel.update_calib_status("done")
         self._calibration_done = True
 
-class _StatusReporter:
-    """reports READY / ERROR to the CalibrationViewer (or stdout if no fd is given)"""
-
-    def __init__(self, fd):
-        self._fd = fd
-
-    def _write(self, line):
-        if self._fd is None:
-            print(line, flush=True)
-            return
-        try:
-            os.write(self._fd, (line.replace("\n", " ") + "\n").encode())
-            os.close(self._fd)
-        except OSError:
-            pass
-        self._fd = None
-
-    def ready(self):
-        self._write("READY")
-
-    def error(self, message):
-        self._write(f"ERROR {message}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description="angcal calibration viewer display process")
     parser.add_argument("endpoint", help="ZMQ endpoint to bind to e.g. tcp://127.0.0.1:5555")
     parser.add_argument("--min-display-ms", type=int, default=400,
                         help="minimum time to display each calibration step [ms]")
-    parser.add_argument("--status-fd", type=int, default=None,
-                        help="file descriptor to report READY / ERROR on") # TODO: maybe better to have in shared memory? 
     args = parser.parse_args(argv)
-
-    # TODO: have option to use it as a standalone 
-
-    status = _StatusReporter(args.status_fd)
-
-    if pg is None:
-        status.error(f"could not import pyqtgraph / Qt binding: {_QT_IMPORT_ERROR}")
-        return 1
 
     context = zmq.Context()
     socket = context.socket(zmq.PULL)
@@ -595,7 +560,7 @@ def main(argv=None):
     except zmq.ZMQError as error:
         socket.close()
         context.term()
-        status.error(f"could not bind to {args.endpoint}: {error}")
+        print(f"calibration viewer: could not bind to {args.endpoint}: {error}", file=sys.stderr)
         return 1
 
     try:
@@ -608,7 +573,7 @@ def main(argv=None):
     except Exception as error:
         socket.close()
         context.term()
-        status.error(f"could not open window: {error}")
+        print(f"calibration viewer: could not open window: {error}", file=sys.stderr)
         return 1
 
     # Ctrl-C in the terminal terminates the process (a python handler would not
@@ -616,7 +581,6 @@ def main(argv=None):
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     receiver.start()
-    status.ready()
     try:
         app.exec()
     finally:

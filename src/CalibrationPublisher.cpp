@@ -18,20 +18,20 @@
 
 namespace angcal {
 
-/// @brief maximum number of queued messages before send blocks - keeps the
-/// calibration in step with the observer
-constexpr int send_high_water_mark = 1;
-
-/// @brief time pending messages are kept after closing the socket [ms]
-constexpr int linger_ms = 2000;
-
-/// @brief connection events of the PUSH socket that are monitored
-constexpr int monitored_events = ZMQ_EVENT_DISCONNECTED;
-
 CalibrationPublisher::CalibrationPublisher() : m_active(false){};
 
 CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
-    : m_endpoint(endpoint), m_active(true) {
+    : m_endpoint(endpoint) {
+
+    /// @brief maximum number of queued messages before send blocks - keeps the
+    /// calibration in step with the observer
+    constexpr int send_high_water_mark = 1;
+
+    /// @brief time pending messages are kept after closing the socket [ms]
+    constexpr int linger_ms = 2000;
+
+    /// @brief connection events of the PUSH socket that are monitored
+    constexpr int monitored_events = ZMQ_EVENT_DISCONNECTED;
 
     m_context = zmq_ctx_new();
     if (m_context == nullptr) {
@@ -84,6 +84,8 @@ CalibrationPublisher::CalibrationPublisher(const std::string &endpoint)
 
     LOG(TLogLevel::logDEBUG)
         << fmt::format("streaming calibration process to {}", endpoint);
+
+    m_active = true;
 }
 
 CalibrationPublisher::~CalibrationPublisher() {

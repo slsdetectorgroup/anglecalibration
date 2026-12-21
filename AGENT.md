@@ -64,7 +64,7 @@ python -m pytest python/tests/test_rate_correction.py
 
 ### Live calibration viewer
 
-`calibrate` takes an optional `CalibrationPublisher*`, which streams setup, step and finished messages over ZMQ PUSH. `CalibrationViewer` (C++) spawns `python -m angcal.CalibrationGUI`, which binds the PULL socket, decodes with `MessageDecoder.py` and plots with pyqtgraph. The interpreter is `$ANGCAL_PYTHON` or `python3` unless one is passed.
+`calibrate` takes an optional `CalibrationPublisher*`, which streams setup, step and finished messages over ZMQ PUSH. `CalibrationViewer` (C++) spawns `python -m angcal.CalibrationGUI`, which binds the PULL socket, decodes with `MessageDecoder.py` and plots with pyqtgraph. The interpreter is `python` from `PATH` and inherits the environment, so `angcal` must be importable there (e.g. via `PYTHONPATH`).
 
 - Wire format: part 0 is a JSON header `{"message_type", "fields"}`, followed by raw C-order arrays in a fixed order. When changing a message, update `ZmqStreamingHelpers.hpp`, `CalibrationPublisher.cpp` and `MessageDecoder.py` together.
 - Without streaming, `CalibrationPublisherDummy.cpp` is compiled instead and its constructors throw. Python code can check `angcal.streaming_supported`.
