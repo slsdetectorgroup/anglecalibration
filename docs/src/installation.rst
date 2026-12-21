@@ -13,31 +13,29 @@ To install the library you need to fetch it from GitHub and build it locally on 
 
 To build the library locally following dependencies are required: 
 
-**Dependencies:**
+**Core Dependencies for building:**
 
 - cmake >= 3.14
 - C++17 compiler (gcc >= 8)
-- python >= 3.10
-- HDF5
 
-To build the library locally follow the instructions below: 
+**Other dependencies:**
+
+    - HDF5 
+    - aare (2026.9.3)
+    - fmt 
+
+``HDF5`` needs to be installed on the system. ``aare`` can be fetched and built from their respective repositories during the build process. ``aare`` publicly links against the fmt library. It is therefore not necessary to install fmt separately.
+If you want to use aare installed on your system pass the option ``-DANGCAL_FETCH_AARE=Off`` to the cmake command.
+
+
+To build the library locally from source follow the instructions below: 
 
 .. code-block:: bash
 
     mkdir build
     cd build
-    cmake ../ -DCMAKE_INSTALL_PREFIX=/where/to/put/angle_calibration
+    cmake ../ 
     make -j9 
-    make install 
-
-If you want to run an example calibration use: 
-
-.. code-block:: bash
-
-    export ANGCAL_TEST_DATA=/path/to/your_data  
-    #in build folder
-    ./run_calibration
-
 
 Build and use in your C++ project
 -----------------------------------
@@ -68,6 +66,17 @@ And build with:
 Build python module and use in python project: 
 -----------------------------------------------
 
+Building the python module requires the following dependencies: 
+
+**Dependencies:**
+
+- Python >= 3.10
+- pybind11 (3.0.4)
+- numpy
+- matplotlib
+
+``pybind11`` is per default fetched and built from its repository during the build process. If you want to use the system installed version, pass the option ``-DANGCAL_FETCH_PYBIND11=Off`` to the cmake command.
+
 To use the library from python build the python bindings by building with the following option: 
 
 .. code-block:: bash 
@@ -87,6 +96,36 @@ Import the module in your python script:
 .. code-block:: python 
 
     import angcal 
+
+
+Build the GUI: 
+--------------- 
+
+Building the GUI requires the following dependencies for streaming support: 
+
+**Dependencies:** 
+
+- ZMQ 
+- nlohmann json (3.11.3)
+
+``aare`` publicly links against ``nlohmann json``. Per default the version provided by ``aare`` is used. ``ZMQ`` can also be fetched and built from its repository during the build process by passing the cmake option 
+``-DANGCAL_FETCH_ZMQ=On``. 
+
+To build the GUI pass the following option to the cmake command: 
+
+.. code-block:: bash
+
+    #in build folder
+    cmake ../ -DANGCAL_STREAMING=On -DANGCAL_PYTHON_BINDINGS=On
+    make -j4
+
+The actual GUI is implemented in python. It requires the following dependencies: 
+
+**Dependencies:**
+
+- PySide6
+- pyzmq
+- pyqtgraph
 
 Build the tests: 
 -----------------

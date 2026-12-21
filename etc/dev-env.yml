@@ -13,5 +13,9 @@ dependencies:
   - numpy
   - matplotlib
   - numpydoc
+  - pyqtgraph
+  - pyzmq
+  - pyside6
   #- hdf5 
+  #- aare
 

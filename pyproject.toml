@@ -5,25 +5,32 @@ regex = '^(?P<version>\d+(?:\.\d+)*(?:[\.\+\w]+)?)$'
 result = "{version}" 
 
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11", "numpy", "matplotlib",] # hdf5 
+# only Python packages can be listed here; HDF5 is a system library, see before-all below
+requires = ["scikit-build-core>=0.10", "pybind11"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "angcal"
 dynamic = ["version"]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
     "numpy",
     "matplotlib",
-] # is aare a dependency? 
+] # aare is fetched and linked statically, no Python dependency
+
+[project.optional-dependencies]
+# display window of angcal.CalibrationViewer
+viewer = ["pyqtgraph", "pyzmq", "PySide6"]
 
 
 [tool.cibuildwheel.linux]
-build = "cp{312,313,314}-manylinux_x86_64"
+build = "cp{312,313,314,315}-manylinux_x86_64"
+before-all = "yum install -y hdf5-devel"
 
 [tool.cibuildwheel.macos]
-build = "cp{312,313,314}-macosx_*"
+build = "cp{312,313,314,315}-macosx_*"
 archs = ["arm64"]
+before-all = "brew install hdf5"
 
 
 [tool.scikit-build]
@@ -34,5 +41,7 @@ install.components = ["python"]
 [tool.scikit-build.cmake.define]
 ANGCAL_PYTHON_BINDINGS = "ON"
 ANGCAL_INSTALL_PYTHONEXT = "ON"
+ANGCAL_STREAMING = "ON"
+ANGCAL_FETCH_ZMQ = "ON"
 
 
