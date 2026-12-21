@@ -14,8 +14,8 @@
 #include <thread>
 #include <vector>
 
-#include "CalibrationPublisher.hpp"
-#include "CalibrationStep.hpp"
+#include "GUI/CalibrationPublisher.hpp"
+#include "GUI/CalibrationStep.hpp"
 
 #include "FlatField.hpp"
 #include "MythenDetector.hpp"

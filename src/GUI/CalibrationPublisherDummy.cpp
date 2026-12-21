@@ -2,7 +2,7 @@
 // built without streaming support (ANGCAL_STREAMING=OFF). Does not depend on
 // ZeroMQ and does nothing.
 
-#include "CalibrationPublisher.hpp"
+#include "GUI/CalibrationPublisher.hpp"
 
 namespace angcal {
 

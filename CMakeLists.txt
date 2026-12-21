@@ -250,7 +250,6 @@ endif()
 set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/AngleCalibration.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/AngularConversion.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationStep.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/CustomFiles.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/Flatfield.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/helpers/FileInterface.hpp
@@ -265,7 +264,8 @@ set(PUBLICHEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountProcessing.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/PhotonCountCorrection.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/WeightedAngularHistogram.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationPublisher.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/GUI/CalibrationPublisher.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/GUI/CalibrationStep.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/HistogramMetaData.hpp
 ) 
 
@@ -280,13 +280,13 @@ set(SourceFiles
 )
 
 if(ANGCAL_STREAMING)
-    list(APPEND PUBLICHEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/ZmqStreamingHelpers.hpp)
-    list(APPEND PUBLICHEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/CalibrationViewer.hpp)
-    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationPublisher.cpp)
-    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationViewer.cpp)
+    list(APPEND PUBLICHEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/GUI/ZmqStreamingHelpers.hpp)
+    list(APPEND PUBLICHEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/GUI/CalibrationViewer.hpp)
+    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/GUI/CalibrationPublisher.cpp)
+    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/GUI/CalibrationViewer.cpp)
 else()
     # no-op publisher without ZeroMQ dependency
-    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/CalibrationPublisherDummy.cpp)
+    list(APPEND SourceFiles ${CMAKE_CURRENT_SOURCE_DIR}/src/GUI/CalibrationPublisherDummy.cpp)
 endif()
 
 add_library(angle_calibration STATIC ${SourceFiles})  

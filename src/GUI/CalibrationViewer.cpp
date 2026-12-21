@@ -1,4 +1,4 @@
-#include "CalibrationViewer.hpp"
+#include "GUI/CalibrationViewer.hpp"
 #include "logger.hpp"
 
 #include <fmt/format.h>

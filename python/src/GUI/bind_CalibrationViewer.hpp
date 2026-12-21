@@ -1,4 +1,4 @@
-#include "CalibrationViewer.hpp"
+#include "GUI/CalibrationViewer.hpp"
 
 #include <pybind11/pybind11.h>
 

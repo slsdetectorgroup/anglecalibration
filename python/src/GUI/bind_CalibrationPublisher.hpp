@@ -1,10 +1,12 @@
-#include "CalibrationPublisher.hpp"
+#include "GUI/CalibrationPublisher.hpp"
 
-#include "CalibrationStep.hpp"
-#include "ZmqStreamingHelpers.hpp"
+#include "GUI/CalibrationStep.hpp"
+#include "GUI/ZmqStreamingHelpers.hpp"
 #include <pybind11/pybind11.h>
 
 namespace py = pybind11;
+
+using namespace angcal;
 
 void define_CalibrationPublisher_binding(py::module &m) {
 

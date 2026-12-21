@@ -1,6 +1,6 @@
 
 #include "AngleCalibration.hpp"
-#include "CalibrationPublisher.hpp"
+#include "GUI/CalibrationPublisher.hpp"
 #include <filesystem>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -207,5 +207,4 @@ void define_AngleCalibration_binding(py::module &m) {
                 streams the calibration process to an observer e.g. the
                 :py:class:`~angcal.CalibrationViewer`. None disables streaming.
             )");
-
 }

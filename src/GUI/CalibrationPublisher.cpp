@@ -1,5 +1,5 @@
-#include "CalibrationPublisher.hpp"
-#include "ZmqStreamingHelpers.hpp"
+#include "GUI/CalibrationPublisher.hpp"
+#include "GUI/ZmqStreamingHelpers.hpp"
 #include "aare/Dtype.hpp"
 #include "aare/defs.hpp"
 #include "logger.hpp"
