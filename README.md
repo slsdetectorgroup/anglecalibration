@@ -40,6 +40,27 @@ libzqm and `nlohmann_json` are needed for live streaming of the calibration (`-D
 
 A conda environment with all development dependencies is provided in `etc/dev-env.yml`.
 
+### Install locally with pip: 
+
+**Prerequisities:** 
+
+- pythoen >= 3.10
+
+```bash
+git clone https://github.com/slsdetectorgroup/anglecalibration.git
+cd angle_calibration 
+
+conda activate your_work_environment
+
+pip install .[viewer]
+``` 
+
+```python
+import angcal 
+
+# calibration code
+```
+
 ### Developement Install with GUI
 
 **Prerequisites:**
@@ -75,36 +96,6 @@ export PYTHONPATH=path_to_build_folder/build:$PYTHONPATH
 import angcal 
 
 # calibration code
-```
-
-### Build Wheel 
-
-If you only want to use the python extension you can use ``python build``. 
-
-We recommend using a specific python environment. 
-
-**Prerequisites:** 
-
-- cmake >= 3.14
-- C++17 compiler (gcc >= 8)
-- python >= 3.10
-- HDF5
-- build (https://pypi.org/project/build/)
-
-
-```bash 
-git clone https://github.com/slsdetectorgroup/anglecalibration.git
-cd angle_calibration 
-
-#build wheel
-python -m build 
-
-pip install dist/angcal-{version}-cp{python-version}-cp{python-version}-linux_x86_64.whl
-```
-Import in your python project 
-
-```python 
-import angcal
 ```
 
 ## Python Example Usage: 
