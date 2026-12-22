@@ -41,7 +41,6 @@ option(ANGCAL_DOCS "Build documentation" OFF)
 option(ANGCAL_VERBOSE "print debug info" OFF)
 option(ANGCAL_INSTALL_PYTHONEXT "Install the python extension in the install tree under CMAKE_INSTALL_PREFIX/angle_calibration/" OFF)
 option(ASAN "Enable AddressSanitizer" OFF)
-option(ANGCAL_FETCH_HDF5 "Use FetchContent to download hdf5-devel" OFF)
 option(ANGCAL_FETCH_AARE "Use FetchContent to download aare from github" ON)
 option(ANGCAL_FETCH_CATCH "Use FetchContent to download catch2" ON)
 option(ANGCAL_FETCH_PYBIND11 "Use FetchContent to download pybind11" ON)
@@ -84,22 +83,17 @@ if(ANGCAL_STREAMING AND NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json 3.11 REQUIRED)
 endif()
 
-if(ANGCAL_FETCH_HDF5)
-    message(FATAL_ERROR "Fetching HDF5 via FetchContent is not supported here. Please install it via your system. 
-    For Ubuntu: sudo apt install libhdf5-dev
-    For Red Hat: sudo dnf install hdf5-devel
-    For MacOS: brew install hdf5")
+
+find_package(HDF5 QUIET COMPONENTS CXX REQUIRED)
+if (HDF5_FOUND)
+    message(STATUS "Found HDF5: ${HDF5_INCLUDE_DIRS}")
 else()
-    find_package(HDF5 QUIET COMPONENTS CXX REQUIRED)
-    if (HDF5_FOUND)
-        message(STATUS "Found HDF5: ${HDF5_INCLUDE_DIRS}")
-    else()
-        message(FATAL_ERROR "HDF5 was NOT found! Please install it via your system  
-            For Ubuntu: sudo apt install libhdf5-dev
-            For Red Hat: sudo dnf install hdf5-devel
-            For MacOS: brew install hdf5")
-    endif()
+    message(FATAL_ERROR "HDF5 was NOT found! Please install it via your system  
+        For Ubuntu: sudo apt install libhdf5-dev
+        For Red Hat: sudo dnf install hdf5-devel
+        For MacOS: brew install hdf5")
 endif()
+
 
 # ZeroMQ - used to stream the calibration process to the CalibrationViewer
 set(ANGCAL_ZMQ_TARGET "")
