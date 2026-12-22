@@ -1,0 +1,53 @@
+{% set version = load_file_regex(load_file = 'VERSION', regex_pattern = '(\d+(?:\.\d+)*(?:[\+\w\.]+)?)').group(1) %}
+package:
+  name: angcal
+  version: {{ version }}
+
+source:
+  path: ..
+
+build:
+  number: 0
+  script:
+    # gcc_linux-64 16.2.0 build 3 passes bare tool names in CMAKE_ARGS
+    # (-DCMAKE_AR=x86_64-conda-linux-gnu-ar), which CMake resolves relative to
+    # SRC_DIR. Restore the full paths; no-op when they are already absolute.
+    - 'export CMAKE_ARGS="${CMAKE_ARGS//=${HOST}-/=${BUILD_PREFIX}/bin/${HOST}-}"'
+    # build dependencies come from the host environment, not from PyPI
+    # aare and libzmq are fetched by CMake and linked statically (see pyproject.toml)
+    - unset CMAKE_GENERATOR && {{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - {{ compiler('c') }}
+    - {{ stdlib('c') }}
+    - {{ compiler('cxx') }}
+    - cmake
+    - ninja
+    - git # FetchContent of aare, libzmq, pybind11
+
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.10
+    - pybind11
+    - hdf5 # run_exports adds the matching hdf5 run dependency
+
+  run:
+    - python
+    - numpy
+    - matplotlib
+    # angcal.CalibrationViewer
+    - pyqtgraph
+    - pyzmq
+    - pyside6
+
+test:
+  imports:
+    - angcal
+  commands:
+    - python -c "import angcal; assert angcal.streaming_supported"
+
+about:
+  home: https://github.com/slsdetectorgroup/anglecalibration
+  summary: Angle calibration and angular conversion for the PSI Mythen strip detector

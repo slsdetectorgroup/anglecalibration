@@ -11,6 +11,9 @@ build-backend = "scikit_build_core.build"
 
 [tool.scikit-build]
 cmake.version = ">=3.15"
+build.verbose = true
+cmake.build-type = "Release"
+install.components = ["python"]
 
 [project]
 name = "angcal"
@@ -34,12 +37,6 @@ before-all = "yum install -y hdf5-devel"
 build = "cp{312,313,314,315}-macosx_*"
 archs = ["arm64"]
 before-all = "brew install hdf5"
-
-
-[tool.scikit-build]
-build.verbose = true
-cmake.build-type = "Release"
-install.components = ["python"]
 
 [tool.scikit-build.cmake.define]
 ANGCAL_PYTHON_BINDINGS = "ON"

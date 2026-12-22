@@ -1,0 +1,56 @@
+# build the conda packages to check the recipe
+# on a published release, also upload them to the slsdetectorgroup channel on anaconda.org
+name: Build conda packages
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-latest, macos-latest]
+
+    runs-on: ${{ matrix.platform }}
+
+    # needed by setup-miniconda to activate the environment
+    defaults:
+      run:
+        shell: "bash -l {0}"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get conda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          channels: conda-forge
+          conda-remove-defaults: "true"
+
+      - name: Install conda-build and anaconda-client
+        run: conda install -y conda-build anaconda-client
+
+      - name: Build
+        if: github.event_name != 'release'
+        run: |
+          conda config --set anaconda_upload no
+          conda build conda-recipe
+
+      - name: Build and upload
+        if: github.event_name == 'release'
+        env:
+          CONDA_TOKEN: ${{ secrets.CONDA_TOKEN }}
+        run: |
+          conda config --set anaconda_upload yes
+          conda build conda-recipe --user slsdetectorgroup --token ${CONDA_TOKEN}

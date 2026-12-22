@@ -50,8 +50,8 @@ if(ANGCAL_INSTALL_PYTHONEXT)
     )
     
     install(
-        FILES ${PYTHON_FILES} 
-        DESTINATION angle_calibration
+        FILES ${PYTHON_FILES}
+        DESTINATION angcal
         COMPONENT python
         )
 endif()
