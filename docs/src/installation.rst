@@ -166,6 +166,9 @@ The viewer is a separate process started with the ``python`` command found on yo
 ``angcal`` must be importable by that interpreter, so set ``PYTHONPATH`` as described
 above. In Python, ``angcal.streaming_supported`` tells you whether streaming was compiled in.
 
+.. note:: 
+    This CalibrationViewer relies on POSIX-specific functionality (e.g. fork()), and therefore requires a POSIX-compatible operating system such as Linux or macOS. However, one can setup the viewer window without it. 
+
 Build Tests
 ~~~~~~~~~~~
 

@@ -267,6 +267,8 @@ The library also provides a :py:class:`CalibrationViewer` class. It is a utility
 
 The argument ``wait_on_exit`` specifies whether the viewer process should wait until the user closes the graphical interface by hand before exiting. If set to ``False``, the viewer process will exit immediately after the calibration process finishes.
 
+.. note:: 
+    The :py:class:`CalibrationViewer` relies on POSIX-specific functionality (e.g. fork()), and therefore requires a POSIX-compatible operating system such as Linux or macOS. 
 
 Angular Conversion
 -------------------
