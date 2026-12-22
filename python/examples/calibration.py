@@ -1,5 +1,5 @@
 
-from angcal import MythenDetector, FlatField, AngleCalibration, HistogramMetaData, convert, EpicsMythenFileReader, MythenFrame, PlotHelper
+from angcal import MythenDetector, FlatField, AngleCalibration, HistogramMetaData, convert, EpicsMythenFileReader, MythenFrame, PlotHelper, CalibrationViewer, CalibrationPublisher
 
 from angcal.utils import select_base_peak
 
@@ -73,8 +73,15 @@ mythenfilereader.seek(0) # go to first frame
 
 headers, frames = mythenfilereader.read_n(num_files)
 
-anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, module_index = 1, plot_calibration_process=True) 
-#anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle)
+# visualize the calibration process in a separate window (requires pyqtgraph, pyzmq and a Qt binding)
+# leaving the with block waits until the window is closed
+with CalibrationViewer() as viewer:
+    anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, module_index = 1, publisher=viewer.create_publisher())
+    #anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, publisher=viewer.create_publisher())
+
+#calibration_publisher = CalibrationPublisher("tcp://127.0.0.1:5555")
+
+#anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, module_index = 1, publisher=calibration_publisher)
 
 #calibrated_parameters = anglecalibration.DGparameters
 

@@ -3,10 +3,11 @@ Display process of :py:class:`angcal.CalibrationViewer`.
 
 Spawned by the C++ ``CalibrationViewer`` or started standalone as::
 
-    python -m angcal.CalibrationGUI <endpoint>
+    python -m angcal.CalibrationGUI --port <port> [--bind <address>]
 
-Binds a ZMQ PULL socket to ``endpoint``, receives the messages sent by a
-``CalibrationPublisher`` and plots them with pyqtgraph. Errors are printed to
+Binds a ZMQ PULL socket to ``<address>:<port>`` (default localhost only, use
+``--bind '*'`` to accept publishers on other machines), receives the messages
+sent by a ``CalibrationPublisher`` and plots them with pyqtgraph. Errors are printed to
 stderr and the process exits with a non-zero exit code.
 
 The next message is only received once the previous one was shown (see
@@ -27,7 +28,6 @@ import signal
 import sys
 import time
 from enum import Enum
-from socket import gethostbyname, gaierror
 
 from angcal.MessageDecoder import decode_message, DecodingError, SetupMessage, StepMessage, FinishedMessage
 from angcal import MythenParameters, CalibrationStage, WeightedAngularHistogram, CalibrationPhotonCountCorrection
@@ -546,7 +546,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="angcal calibration viewer display process")
-    parser.add_argument("--host", default="localhost", help="IP address or hostname of the display process")
+    parser.add_argument("--bind", default="127.0.0.1",
+                        help="address the display process binds to (default 127.0.0.1, "
+                             "'*' accepts publishers on other machines)")
     parser.add_argument("--port", default = 5555,type=int, help="Port the display process binds to")
     parser.add_argument("--min-display-ms", type=int, default=400,
                         help="minimum time to display each calibration step [ms]")
@@ -558,23 +560,17 @@ def main(argv=None):
     # buffer at most one message - the publisher waits until it was shown
     socket.setsockopt(zmq.RCVHWM, 1)
     try:
-        host_ip = gethostbyname(args.host)
-        socket.bind(f"tcp://{host_ip}:{args.port}")
-    except gaierror as error:
+        socket.bind(f"tcp://{args.bind}:{args.port}")
+    except zmq.ZMQError as error:
         socket.close()
         context.term()
-        print(f"calibration viewer: could not resolve host {args.host}: {error}", file=sys.stderr)
-        return 1
-    except (zmq.ZMQError) as error:
-        socket.close()
-        context.term()
-        print(f"calibration viewer: could not bind to {args.host}:{args.port}: {error}", file=sys.stderr)
+        print(f"calibration viewer: could not bind to {args.bind}:{args.port}: {error}", file=sys.stderr)
         return 1
 
     try:
         pg.setConfigOptions(background="w", foreground="k")
         app = pg.mkQApp("angcal calibration viewer")
-        window = ViewerWindow(args.host, args.port)
+        window = ViewerWindow(args.bind, args.port)
         receiver = MessageReceiver(socket, window.process_message, min_display_ms=args.min_display_ms)
         window.info_panel.pause_button.toggled.connect(receiver.set_paused)
         window.show()
