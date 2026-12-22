@@ -101,7 +101,7 @@ If a flatfield was already computed and stored (e.g. with ``np.save``), it can b
     flatfield.scale_factor = file_reader.read_header(0).incident_intensity
 
     # accumulate all acquisitions of the flatfield scan
-    num_frames = file_reader.total_frames
+    num_frames = file_reader.total_frames()
     for frame_index in range(num_frames):
         header, frame = file_reader.read_frame(frame_index)
         flatfield.add_flatfield(frame.photon_counts, header.incident_intensity, header.detector_angle)
@@ -196,7 +196,7 @@ Read the calibration scan:
 
     # read the calibration scan (frames ordered by detector angle)
     file_reader = EpicsMythenFileReader("calibration_scan_0000.h5")
-    num_frames = file_reader.total_frames
+    num_frames = file_reader.total_frames()
     headers, frames = file_reader.read_n(num_frames)
     detector_angles = headers["detector_angle"]
 

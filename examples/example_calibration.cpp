@@ -1,5 +1,6 @@
 #include "AngleCalibration.hpp"
 #include "AngularConversion.hpp"
+#include "GUI/CalibrationViewer.hpp"
 #include "aare/File.hpp"
 #include "logger.hpp"
 #include "utils.hpp"
@@ -37,8 +38,6 @@ int main() {
     auto initial_angles_filename = file_path / "angcal_Jul2025_P12_0p0105.csv";
 
     std::string acquisition_fileprefix = "ang1up_22keV_MIX_0p5mm_48M_a_";
-
-    const size_t num_files = 1501;
 
     // auto output_filename =
     // file_path / "angcal_Jul2025_P12_0p0105_new_calibrated.csv";
@@ -80,6 +79,8 @@ int main() {
 
     EpicsMythenFileReader mythen_file_reader(
         file_path / (acquisition_fileprefix + "0000.h5"));
+
+    const size_t num_files = mythen_file_reader.total_frames();
 
     auto [left_angle, right_angle] = get_detector_range(mythen_file_reader);
 
@@ -127,16 +128,20 @@ int main() {
 
     mythen_file_reader.seek(0); // reset to first frame
 
-    auto [headers, frames] = mythen_file_reader.read_n(
-        num_files); // TODO: maybe read_all would be great
+    auto [headers, frames] = mythen_file_reader.read_n(num_files);
+
     NDArray<double, 1> detector_angles(
         std::array<ssize_t, 1>{static_cast<ssize_t>(num_files)});
     std::transform(
         headers.begin(), headers.end(), detector_angles.begin(),
         [](const EpicsMythenHeader &header) { return header.detector_angle; });
 
+    // create a calibration viewer for visualizing the calibration process
+    CalibrationViewer calibration_viewer{};
+
     anglecalibration.calibrate(frames.view(), detector_angles.view(),
-                               base_peak_angle, 1);
+                               base_peak_angle, 1,
+                               calibration_viewer.create_publisher().get());
 
     /*
     anglecalibration.calibrate(frames.view(), detector_angles.view(),
