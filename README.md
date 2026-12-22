@@ -1,18 +1,53 @@
 # AngleCalibration
-C++ library to calibrate PSI Mythen detector. 
+C++ library to calibrate PSI Mythen detector. It provides code to calibrate the Mythen Detector, convert raw data frames taken by the Mythen detector into a diffracton patterns (conversion) and code to create a FlatField used for conversion and calibration. 
+The code also provides a GUI to dispaly the calibration process online. 
 
 ## Documentation
-More details about the method, installation and the C++ and Python API can be found in [documentation](https://slsdetectorgroup.github.io/anglecalibration/). 
+More details about the method, usage, installation and the C++ and Python API can be found in [documentation](https://slsdetectorgroup.github.io/anglecalibration/). 
 
 ## Build and install
 
-### Developement Install
+### Dependencies 
+
+Calibration Code: 
+
+- HDF5 
+- [aare](https://github.com/slsdetectorgroup/aare)
+- fmt
+
+HDF5 with C++ bindings needs to be installed on the system (Ubuntu: `libhdf5-dev`, Red Hat: `hdf5-devel`, MacOS: `brew install hdf5`).
+``aare`` is automatically fetched by CMake (`ANGCAL_FETCH_AARE`), which also provides `fmt`. 
+
+Dependencies if using from Python: 
+
+- python >= 3.10
+- numpy 
+- matplotlib 
+
+Dependencies if using the GUI: 
+
+- libzmq 
+- nlohmann_json
+- pyqtgraph 
+- pyzmq
+- PySide6
+- python >= 3.10 
+- numpy
+- matplotlib
+
+libzqm and `nlohmann_json` are needed for live streaming of the calibration (`-DANGCAL_STREAMING=ON`). Use `-DANGCAL_FETCH_ZMQ=ON` to fetch it.
+``aare`` provides `nlohmann_json`. `pyqtgraph`, `pyzmq` and `PySide6` for the calibration GUI. 
+
+A conda environment with all development dependencies is provided in `etc/dev-env.yml`.
+
+### Developement Install with GUI
 
 **Prerequisites:**
 - cmake >= 3.14
 - C++17 compiler (gcc >= 8)
-- python >= 3.10
 - HDF5
+- libzmq
+
 
 ```bash
 git clone https://github.com/slsdetectorgroup/anglecalibration.git
@@ -21,21 +56,14 @@ mkdir build
 cd build
 
 #configure using cmake
-cmake ../
+cmake ../ -DANGCAL_PYTHON_BINDINGS=ON -DANGCAL_STREAMING=ON 
 
 #build (replace 4 with the number of threads you want to use)
 make -j4 
 ```
 
-#### Build python binaries 
+This builds the c++ library with streaming support for the live viewer as well as the python bindings. To use the library in python:
 
-To build the python module build with option ``-DANGCAL_PYTHON_BINDINGS=ON`` e.g. 
-
-```bash 
-cmake ../ -DANGCAL_PYTHON_BINDINGS=ON
-``` 
-
-**Note:** 
 
 Append the location of your module to your PYTHONPATH such that python can find it during import: 
 
@@ -43,26 +71,10 @@ Append the location of your module to your PYTHONPATH such that python can find 
 export PYTHONPATH=path_to_build_folder/build:$PYTHONPATH 
 ```
 
-### Install to a custom location and use in your project
+```python
+import angcal 
 
-```bash
-#build and install angle_calibration 
-git clone https://github.com/slsdetectorgroup/anglecalibration.git
-cd angle_calibration
-mkdir build
-cd build
-
-#configure using cmake
-cmake ../ -DCMAKE_INSTALL_PREFIX=/where/to/put/angle_calibration
-
-#build (replace 4 with the number of threads you want to use)
-make -j4 
-
-#install
-make install
-
-#Now configure your project
- cmake .. -DCMAKE_PREFIX_PATH=/where/to/put/angcal
+# calibration code
 ```
 
 ### Build Wheel 
