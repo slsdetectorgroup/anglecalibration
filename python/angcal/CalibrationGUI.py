@@ -549,9 +549,9 @@ def main(argv=None):
     parser.add_argument("--bind", default="127.0.0.1",
                         help="address the display process binds to (default 127.0.0.1, "
                              "'*' accepts publishers on other machines)")
-    parser.add_argument("--port", default = 5555,type=int, help="Port the display process binds to")
+    parser.add_argument("--port", default = 5555,type=int, help="Port the display process binds to (default 5555)")
     parser.add_argument("--min-display-ms", type=int, default=400,
-                        help="minimum time to display each calibration step [ms]")
+                        help="minimum time to display each calibration step [ms] (default 400 ms)")
     args = parser.parse_args(argv)
 
     context = zmq.Context()
