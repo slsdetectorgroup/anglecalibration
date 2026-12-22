@@ -1,4 +1,4 @@
-name: angcal_test
+name: angcal
 channels:
   - conda-forge
 dependencies:
