@@ -1,3 +1,5 @@
+.. _pymythendetector: 
+
 MythenDetector 
 ============================ 
 

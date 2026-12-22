@@ -1,5 +1,5 @@
 
-from angcal import MythenDetector, FlatField, AngleCalibration, HistogramMetaData, convert, EpicsMythenFileReader, MythenFrame, PlotHelper
+from angcal import MythenDetector, FlatField, AngleCalibration, HistogramMetaData, convert, EpicsMythenFileReader, MythenFrame, PlotHelper, CalibrationViewer, CalibrationPublisher
 
 from angcal.utils import select_base_peak
 
@@ -58,7 +58,6 @@ histogram_meta_data = HistogramMetaData(anglecalibration.angular_range, anglecal
 first_header, first_frame = mythenfilereader.read_frame(0)
 scale_factor = first_header.incident_intensity #set scale factor to get reasonable scales 
 
-print("type detector angle_ ", type(test_header.detector_angle))
 # plot one module for fixed angle width bins
 module_redistributed_to_fixed_angle_bins = convert(mythen_detector, histogram_meta_data, test_frame.photon_counts, test_header.detector_angle, test_header.incident_intensity, test_header.exposure_time, anglecalibration.bad_channels, flatfield.normalized_flatfield, scale_factor)
 
@@ -67,14 +66,17 @@ plotter.plot_diffraction_pattern(module_redistributed_to_fixed_angle_bins[:,0].v
 # plot base peak for one module
 plotter.plot_base_peak(module_redistributed_to_fixed_angle_bins[:,0].view(), anglecalibration.base_peak_angle, anglecalibration.base_peak_ROI_width, 1)
 
-num_files = 1501
+num_files = mythenfilereader.total_frames()
 
 mythenfilereader.seek(0) # go to first frame
 
 headers, frames = mythenfilereader.read_n(num_files)
 
-anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, module_index = 1, plot_calibration_process=True) 
-#anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle)
+# visualize the calibration process in a separate window (requires pyqtgraph, pyzmq and a Qt binding)
+# leaving the with block waits until the window is closed
+with CalibrationViewer() as viewer:
+    anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, module_index = 1, publisher=viewer.create_publisher())
+    #anglecalibration.calibrate(frames, headers["detector_angle"], anglecalibration.base_peak_angle, publisher=viewer.create_publisher())
 
 #calibrated_parameters = anglecalibration.DGparameters
 

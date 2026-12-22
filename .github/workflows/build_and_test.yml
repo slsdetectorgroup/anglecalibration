@@ -47,6 +47,8 @@ jobs:
             -DANGCAL_TESTS=ON \
             -DANGCAL_PYTHON_BINDINGS=ON \
             -DANGCAL_FETCH_AARE=ON \
+            -DANGCAL_STREAMING=ON \
+            -DANGCAL_FETCH_ZMQ=ON
 
       - name: Build
         run: cmake --build build -j 4

@@ -8,18 +8,9 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
 
 namespace angcal {
-
-/*
-inline void handle_sigint(int) {
-    LOG(TLogLevel::logINFO) << "\nSIGINT caught — shutting down...\n";
-    std::exit(EXIT_SUCCESS);
-}
-struct SignalHandler {
-    SignalHandler() { std::signal(SIGINT, handle_sigint); }
-};
-*/
 
 AngleCalibration::AngleCalibration(
     std::shared_ptr<MythenDetector> mythen_detector_,
@@ -90,6 +81,16 @@ std::pair<double, double> AngleCalibration::get_angular_range() const {
     return {m_min_angle, m_max_angle};
 }
 
+void AngleCalibration::publish_setup(CalibrationPublisher &publisher) const {
+    publisher.send_setup(
+        *m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        base_peak_angle, bad_channels.view(),
+        flat_field->get_normalized_flatfield_view());
+}
+
 bool AngleCalibration::module_is_disconnected(const size_t module_index) const {
     return m_mythen_detector->disconnected_modules()(module_index);
 }
@@ -116,31 +117,15 @@ void AngleCalibration::set_bad_channels(const NDView<bool, 1> bad_channels_) {
 }
 
 double AngleCalibration::chi_similarity_criterion(
-    const NDView<double, 2> weighted_sums,
-    const NDView<size_t, 1> num_contributing_photons) const {
+    const WeightedAngularHistogram &weighted_moments) const {
 
     double similarity_criterion = 0;
 
-    for (ssize_t bin_index = 0; bin_index < weighted_sums.shape(0);
-         ++bin_index) {
-
-        double weighted_average =
-            weighted_sums(bin_index, 0) < std::numeric_limits<double>::epsilon()
-                ? 0.0
-                : 1. / weighted_sums(bin_index, 0);
-
-        double goodness_of_fit =
-            num_contributing_photons(bin_index) == 1
-                ? 0.0
-                : (weighted_sums(bin_index, 2) -
-                   weighted_sums(bin_index, 1) * weighted_sums(bin_index, 1) *
-                       weighted_average) /
-                      (num_contributing_photons(bin_index) -
-                       1); // calculates chi value for optimal
-                           // parameter a over all runs chi_bin
+    for (ssize_t bin_index = 0;
+         bin_index < weighted_moments.num_contributions().size(); ++bin_index) {
 
         similarity_criterion +=
-            goodness_of_fit * weighted_average; // scale by variance
+            weighted_moments.error(bin_index); // scale by variance
     }
 
     return similarity_criterion; // TODO: do we have to didvide by num bins? -
@@ -219,7 +204,15 @@ double AngleCalibration::center_base_peak(
                        "peak in module");
     }
 
-    ssize_t num_bins_in_ROI = get_base_peak_ROI_num_bins();
+    WeightedAngularHistogram weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
+
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
 
     size_t num_runs = 0;
 
@@ -236,22 +229,13 @@ double AngleCalibration::center_base_peak(
                 module_index,
                 detector_angles_with_base_peak_overlap[frame_index])) {
 
-            NDArray<double, 2> weighted_sums(
-                std::array<ssize_t, 2>{num_bins_in_ROI, 3},
-                -1.0); // // weighted moments of order 0-2 for each bin
-
-            NDArray<size_t, 1> num_contributing_photons(
-                std::array<ssize_t, 1>{num_bins_in_ROI},
-                0); // number of contributing photons for each bin
-
-            // calculates flatfield normalized photon counts and
-            // photon_count_variance for ROI around base_peak and
-            // redistributes to fixed angle width bins
-            process_photon_counts(
-                module_index,
+            weighted_moments.accumulate_frame<MythenParameters::BCPARAMETERS>(
                 frames_with_base_peak_overlap.sub_view(frame_index),
+                module_index,
                 detector_angles_with_base_peak_overlap[frame_index],
-                weighted_sums.view(), num_contributing_photons.view());
+                photon_count_correction);
+
+            auto weighted_sums = weighted_moments.weighted_moments();
 
             for (ssize_t i = 0; i < weighted_sums.shape(0); ++i) {
                 if (weighted_sums(i, 0) == -1.0) {
@@ -287,88 +271,23 @@ double AngleCalibration::center_base_peak(
     return average_peak_center / num_runs;
 }
 
-void AngleCalibration::process_photon_counts(
-    const size_t module_index, const NDView<uint32_t, 1> frame,
-    const double detector_angle, NDView<double, 2> weighted_moments,
-    NDView<size_t, 1> num_contributing_photons) {
-
-    double left_boundary_roi_base_peak =
-        base_peak_angle - base_peak_roi_width; //+
-                                               // 0.5 * histogram_bin_width); //
-                                               // in degrees
-    double right_boundary_roi_base_peak =
-        base_peak_angle +
-        base_peak_roi_width; //-0.5 * histogram_bin_width); // in
-                             // degrees
-
-    // iterate over all strips of module
-    for (ssize_t strip_index = 0;
-         strip_index < MythenDetector::strips_per_module(); ++strip_index) {
-
-        size_t global_strip_index =
-            module_index * MythenDetector::strips_per_module() + strip_index;
-
-        if (bad_channels(global_strip_index)) {
-            continue; // skip bad channels
-        }
-
-        double left_strip_boundary_angle =
-            m_mythen_detector->diffraction_angle_from_BC_parameters(
-                module_index, detector_angle, strip_index,
-                0.0); // left strip boundary in angles [degrees]
-
-        double right_strip_boundary_angle =
-            m_mythen_detector->diffraction_angle_from_BC_parameters(
-                module_index, detector_angle, strip_index,
-                +1.0); // right strip boundary in angles [degrees]
-
-        // skip strip if not in ROI
-        if (left_strip_boundary_angle > right_boundary_roi_base_peak ||
-            right_strip_boundary_angle < left_boundary_roi_base_peak) {
-            LOG(TLogLevel::logDEBUG1) << fmt::format(
-                "strip {} of module {} covers an angle of [{}, {}] and is "
-                "outside "
-                "of the given angular range of [{}, "
-                "{}] and will be skipped",
-                strip_index, module_index, left_strip_boundary_angle,
-                right_strip_boundary_angle, left_boundary_roi_base_peak,
-                right_boundary_roi_base_peak);
-            continue;
-        }
-
-        double photon_count =
-            frame(global_strip_index) + 1; // mighells statistics
-
-        // get flatfield corrected photon counts and propagate error
-        auto [corrected_photon_counts, corrected_photon_counts_variance] =
-            flatfield_correction(photon_count, photon_count,
-                                 flat_field->get_normalized_flatfield_view()(
-                                     global_strip_index, 0),
-                                 flat_field->get_normalized_flatfield_view()(
-                                     global_strip_index, 1));
-
-        double inverse_corrected_photon_counts_variance =
-            corrected_photon_counts_variance <
-                    std::numeric_limits<double>::epsilon()
-                ? 0.0
-                : 1.0 / corrected_photon_counts_variance;
-
-        redistribute_photon_count_to_fixed_angle_width_bins(
-            left_strip_boundary_angle, right_strip_boundary_angle,
-            histogram_bin_width,
-            std::make_tuple(left_boundary_roi_base_peak,
-                            right_boundary_roi_base_peak),
-            corrected_photon_counts, inverse_corrected_photon_counts_variance,
-            weighted_moments, num_contributing_photons);
-    }
-}
-
 void AngleCalibration::optimize_offset_parameter(
     const size_t module_index, const NDView<uint32_t, 2> frames_bp_overlap,
     const NDView<double, 1> detector_angles_bp_overlap,
     const NDView<uint32_t, 2> frames_bp_overlap_prev_module,
     const NDView<double, 1> detector_angles_bp_overlap_prev_module,
-    std::shared_ptr<PlotCalibrationProcess> plot, double delta_parameter) {
+    double delta_parameter, CalibrationPublisher *publisher) {
+
+    CalibrationStep calib_step;
+    calib_step.stage = CalibrationStage::OFFSET;
+    calib_step.module_index = module_index;
+    calib_step.frames_with_base_peak_overlap = frames_bp_overlap;
+    calib_step.detector_angles_with_base_peak_overlap =
+        detector_angles_bp_overlap;
+    calib_step.frames_with_base_peak_overlap_prev_module =
+        frames_bp_overlap_prev_module;
+    calib_step.detector_angles_with_base_peak_overlap_prev_module =
+        detector_angles_bp_overlap_prev_module;
 
     // old reference parameters: // parameters can only change +,-
     // base_peak_roi_width
@@ -409,7 +328,7 @@ void AngleCalibration::optimize_offset_parameter(
                         module_index, frames_bp_overlap,
                         detector_angles_bp_overlap,
                         frames_bp_overlap_prev_module,
-                        detector_angles_bp_overlap_prev_module, nullptr);
+                        detector_angles_bp_overlap_prev_module);
             } catch (const NoBasePeakOverLapError &e) {
                 similarity_of_peaks = std::numeric_limits<
                     double>::infinity(); // if there is no overlap of base
@@ -450,27 +369,27 @@ void AngleCalibration::optimize_offset_parameter(
     };
 
     double previous_similarity_of_peaks =
-        calculate_similarity_of_peaks_between_modules<false>(
+        calculate_similarity_of_peaks_between_modules(
             module_index, frames_bp_overlap, detector_angles_bp_overlap,
             frames_bp_overlap_prev_module,
-            detector_angles_bp_overlap_prev_module, nullptr);
+            detector_angles_bp_overlap_prev_module);
 
     LOG(TLogLevel::logDEBUG) << fmt::format("initial similarity of peaks: {}",
                                             previous_similarity_of_peaks);
-    if (plot) {
-        calculate_similarity_of_peaks_between_modules<true>(
-            module_index, frames_bp_overlap, detector_angles_bp_overlap,
-            frames_bp_overlap_prev_module,
-            detector_angles_bp_overlap_prev_module, plot);
-
-        plot->show();
-    }
 
     double next_similarity_of_peaks{};
 
     // define search direction
     double diff_peak_centers = difference_peak_centers(
         m_mythen_detector->get_BCparameters().angle_center_beam(module_index));
+
+    if (publisher) {
+        calib_step.iteration = 0;
+        calib_step.chi_similarity = previous_similarity_of_peaks;
+        calib_step.difference_peak_centers = diff_peak_centers;
+        calib_step.bc_parameters = m_mythen_detector->get_BCparameters();
+        publisher->send_step(calib_step);
+    }
 
     double previous_difference_in_peaks = diff_peak_centers;
 
@@ -532,12 +451,14 @@ void AngleCalibration::optimize_offset_parameter(
 
             ++iteration_index;
 
-            if (plot) {
-                calculate_similarity_of_peaks_between_modules<true>(
-                    module_index, frames_bp_overlap, detector_angles_bp_overlap,
-                    frames_bp_overlap_prev_module,
-                    detector_angles_bp_overlap_prev_module, plot);
-                plot->show();
+            if (publisher) {
+                calib_step.iteration = iteration_index;
+                calib_step.chi_similarity = next_similarity_of_peaks;
+                calib_step.difference_peak_centers = next_difference_in_peaks;
+                calib_step.bc_parameters =
+                    m_mythen_detector->get_BCparameters();
+
+                publisher->send_step(calib_step);
             }
 
             previous_similarity_of_peaks = next_similarity_of_peaks;
@@ -635,12 +556,13 @@ void AngleCalibration::optimize_offset_parameter(
 
             ++iteration_index;
 
-            if (plot) {
-                calculate_similarity_of_peaks_between_modules<true>(
-                    module_index, frames_bp_overlap, detector_angles_bp_overlap,
-                    frames_bp_overlap_prev_module,
-                    detector_angles_bp_overlap_prev_module, plot);
-                plot->show();
+            if (publisher) {
+                calib_step.iteration = iteration_index;
+                calib_step.chi_similarity = next_similarity_of_peaks;
+                calib_step.difference_peak_centers = next_difference_in_peaks;
+                calib_step.bc_parameters =
+                    m_mythen_detector->get_BCparameters();
+                publisher->send_step(calib_step);
             }
 
             previous_similarity_of_peaks = next_similarity_of_peaks;
@@ -691,8 +613,16 @@ void AngleCalibration::optimize_coupled_parameters(
     const size_t module_index,
     const NDView<uint32_t, 2> frames_with_base_peak_overlap,
     const NDView<double, 1> detector_angles_bp_overlap,
-    std::shared_ptr<PlotCalibrationProcess> plot, const double delta_parameter1,
-    const double delta_parameter2) {
+    const double delta_parameter1, const double delta_parameter2,
+    CalibrationPublisher *publisher) {
+
+    // setup calibration step for streaming
+    CalibrationStep calib_step{};
+    calib_step.stage = CalibrationStage::COUPLED_PARAMETERS;
+    calib_step.module_index = module_index;
+    calib_step.frames_with_base_peak_overlap = frames_with_base_peak_overlap;
+    calib_step.detector_angles_with_base_peak_overlap =
+        detector_angles_bp_overlap;
 
     constexpr size_t max_iterations = 20;
     bool convergence_criterion = false;
@@ -721,14 +651,14 @@ void AngleCalibration::optimize_coupled_parameters(
     double previous_similarity_of_peaks =
         calculate_similarity_of_peaks_between_acquisitions(
             module_index, frames_with_base_peak_overlap,
-            detector_angles_bp_overlap, plot);
+            detector_angles_bp_overlap);
 
     LOG(logDEBUG) << fmt::format("initial similarity of peaks: {}",
                                  previous_similarity_of_peaks);
 
     auto objective_function1 = [this, &module_index,
                                 &frames_with_base_peak_overlap,
-                                &detector_angles_bp_overlap, &plot,
+                                &detector_angles_bp_overlap,
                                 &old_reference_left_strip_boundary_angle](
                                    const std::array<double, 2> &parameters) {
         const double prev_parameter1 =
@@ -758,7 +688,7 @@ void AngleCalibration::optimize_coupled_parameters(
                 similarity_of_peaks =
                     calculate_similarity_of_peaks_between_acquisitions(
                         module_index, frames_with_base_peak_overlap,
-                        detector_angles_bp_overlap, plot);
+                        detector_angles_bp_overlap);
             } catch (const NoBasePeakOverLapError &e) {
 
                 similarity_of_peaks = std::numeric_limits<
@@ -795,11 +725,11 @@ void AngleCalibration::optimize_coupled_parameters(
             << fmt::format("Iteration {} with peak similarity of {}",
                            iteration_index, next_similarity_of_peaks);
 
-        if (plot) {
-            calculate_similarity_of_peaks_between_acquisitions<true>(
-                module_index, frames_with_base_peak_overlap,
-                detector_angles_bp_overlap, plot);
-            plot->show();
+        if (publisher) {
+            calib_step.iteration = iteration_index;
+            calib_step.chi_similarity = previous_similarity_of_peaks;
+            calib_step.bc_parameters = m_mythen_detector->get_BCparameters();
+            publisher->send_step(calib_step);
         }
 
         double relative_change =
@@ -832,6 +762,350 @@ void AngleCalibration::optimize_coupled_parameters(
                                 optimality_criterion < 1.0e-4;
 
         ++iteration_index;
+    }
+}
+
+double AngleCalibration::calculate_similarity_of_peaks_between_acquisitions(
+    const size_t module_index,
+    const NDView<uint32_t, 2> frames_with_base_peak_overlap,
+    const NDView<double, 1> detector_angles_bp_overlap) {
+
+    WeightedAngularHistogram weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
+
+    size_t num_runs{};
+    for (ssize_t frame_index = 0;
+         frame_index < frames_with_base_peak_overlap.shape(0); ++frame_index) {
+
+        // base peak angle is in module
+        if (base_peak_is_in_module(module_index,
+                                   detector_angles_bp_overlap[frame_index])) {
+
+            LOG(TLogLevel::logDEBUG2) << fmt::format(
+                "detector angle: {}", detector_angles_bp_overlap[frame_index]);
+
+            weighted_moments.accumulate_frame<MythenParameters::BCPARAMETERS>(
+                frames_with_base_peak_overlap.sub_view(frame_index),
+                module_index, detector_angles_bp_overlap[frame_index],
+                photon_count_correction);
+
+            ++num_runs;
+        }
+    }
+
+    LOG(TLogLevel::logDEBUG1)
+        << fmt::format("num runs with base peak overlap: {}", num_runs);
+
+    if (num_runs == 0) {
+        throw NoBasePeakOverLapError();
+    }
+
+    double similarity_of_peaks = chi_similarity_criterion(weighted_moments);
+
+    LOG(TLogLevel::logDEBUG1) << "similarity_of_peaks: " << similarity_of_peaks;
+
+    if (std::isnan(similarity_of_peaks) || std::isinf(similarity_of_peaks)) {
+        throw std::runtime_error(LOCATION +
+                                 "Similarity of peaks is NaN or "
+                                 "infinity - something went wrong in "
+                                 "calculation of similarity of peaks");
+    }
+
+    return similarity_of_peaks;
+}
+
+double AngleCalibration::calculate_similarity_of_peaks_between_modules(
+    const size_t module_index,
+    const NDView<uint32_t, 2> frames_bp_overlap_module,
+    const NDView<double, 1> detector_angles_bp_overlap_module,
+    const NDView<uint32_t, 2> frames_bp_overlap_prev_module,
+    const NDView<double, 1> detector_angles_bp_overlap_prev_module) {
+
+    if (module_index == 0) {
+        throw std::runtime_error(LOCATION +
+                                 "Module index is zero - offset of module 0 is "
+                                 "fixed to zero and cannot be optimized");
+    }
+
+    WeightedAngularHistogram weighted_moments(
+        m_mythen_detector,
+        HistogramMetaData{{base_peak_angle - base_peak_roi_width,
+                           base_peak_angle + base_peak_roi_width},
+                          histogram_bin_width},
+        bad_channels.view());
+
+    CalibrationPhotonCountCorrection photon_count_correction(
+        m_mythen_detector, flat_field->get_normalized_flatfield_view());
+
+    size_t num_modules_with_base_peak_overlap = 2;
+
+    for (const size_t mod_index : {module_index - 1, module_index}) {
+
+        size_t num_runs{};
+
+        const auto &frames_with_base_peak_overlap =
+            mod_index == module_index ? frames_bp_overlap_module
+                                      : frames_bp_overlap_prev_module;
+
+        const auto &detector_angles_with_base_peak_overlap =
+            mod_index == module_index ? detector_angles_bp_overlap_module
+                                      : detector_angles_bp_overlap_prev_module;
+
+        if (!module_is_disconnected(mod_index)) {
+
+            for (ssize_t frame_index = 0;
+                 frame_index < frames_with_base_peak_overlap.shape(0);
+                 ++frame_index) {
+
+                if (base_peak_is_in_module(
+                        mod_index,
+                        detector_angles_with_base_peak_overlap[frame_index])) {
+
+                    weighted_moments
+                        .accumulate_frame<MythenParameters::BCPARAMETERS>(
+                            frames_with_base_peak_overlap.sub_view(frame_index),
+                            mod_index,
+                            detector_angles_with_base_peak_overlap[frame_index],
+                            photon_count_correction);
+
+                    ++num_runs;
+                }
+            }
+            if (num_runs == 0) {
+                num_modules_with_base_peak_overlap--;
+                throw NoBasePeakOverLapError();
+            }
+        } else {
+            num_modules_with_base_peak_overlap--;
+            LOG(TLogLevel::logINFO) << fmt::format(
+                "Module {} is disconnected - skipping module", module_index);
+        }
+    }
+
+    if (num_modules_with_base_peak_overlap != 2) {
+        throw std::runtime_error(
+            LOCATION + "Base peak does not overlap with both modules - cannot "
+                       "calculate similarity of peaks between modules");
+    }
+
+    double similarity_of_peaks = chi_similarity_criterion(weighted_moments);
+
+    if (std::isnan(similarity_of_peaks) || std::isinf(similarity_of_peaks)) {
+        throw std::runtime_error(LOCATION +
+                                 "Similarity of peaks is NaN or "
+                                 "infinity - something went wrong in "
+                                 "calculation of similarity of peaks");
+    }
+
+    return similarity_of_peaks;
+}
+
+void AngleCalibration::calibrate_offset(
+    const size_t module_index, const NDView<uint32_t, 2> frames_bp_overlap,
+    const NDView<double, 1> detector_angles_bp_overlap,
+    const NDView<uint32_t, 2> frames_bp_overlap_prev_module,
+    const NDView<double, 1> detector_angles_bp_overlap_prev_module,
+    CalibrationPublisher *publisher) {
+
+    if (module_index == 0) {
+        throw std::runtime_error(LOCATION +
+                                 "Module index is zero - offset of module 0 is "
+                                 "fixed to zero and cannot be optimized");
+    }
+
+    // skip if module is not connected
+    if (module_is_disconnected(module_index) or
+        module_is_disconnected(module_index - 1)) {
+        LOG(TLogLevel::logINFO)
+            << fmt::format("module {} or module {} is disconnected",
+                           module_index, module_index - 1);
+        return;
+    }
+
+    try {
+        optimize_offset_parameter(
+            module_index, frames_bp_overlap, detector_angles_bp_overlap,
+            frames_bp_overlap_prev_module,
+            detector_angles_bp_overlap_prev_module, 1.0e-3, publisher);
+    } catch (const NoBasePeakOverLapError &e) {
+        LOG(angcal::TLogLevel::logINFO)
+            << e.what() << fmt::format(" Skipping module {}.", module_index);
+        return;
+    }
+
+    LOG(TLogLevel::logDEBUG)
+        << fmt::format("calibration for module {} finished", module_index);
+}
+
+void AngleCalibration::calibrate_coupled_parameters(
+    const size_t module_index, const NDView<uint32_t, 2> frames,
+    const NDView<double, 1> detector_angles, CalibrationPublisher *publisher) {
+
+    LOG(angcal::TLogLevel::logINFO)
+        << "starting calibration for module " << module_index;
+
+    try {
+        optimize_coupled_parameters(module_index, frames, detector_angles, 0.5,
+                                    1.0e-6, publisher);
+    } catch (const NoBasePeakOverLapError &e) {
+        LOG(angcal::TLogLevel::logINFO)
+            << e.what() << fmt::format(" Skipping module {}.", module_index);
+        return;
+    }
+
+    LOG(TLogLevel::logDEBUG)
+        << fmt::format("calibration for module {} finished", module_index);
+}
+
+void AngleCalibration::calibrate(const NDView<uint32_t, 2> frames,
+                                 const NDView<double, 1> detector_angles,
+                                 const double base_peak_angle_,
+                                 CalibrationPublisher *publisher) {
+
+    base_peak_angle = base_peak_angle_;
+
+    if (publisher) {
+        publish_setup(*publisher);
+    }
+
+    NDView<uint32_t, 2> prev_frames_bp_overlap;
+    NDView<double, 1> prev_detector_angles_bp_overlap;
+    NDView<uint32_t, 2> frames_bp_overlap;
+    NDView<double, 1> detector_angles_bp_overlap;
+
+    try {
+        std::tie(prev_frames_bp_overlap, prev_detector_angles_bp_overlap) =
+            get_frames_with_base_peak_overlap(frames, detector_angles, 0);
+    } catch (std::runtime_error &e) {
+
+        throw std::runtime_error(
+            std::string(e.what()) +
+            fmt::format(" No base peak overlap for module {}.", 0));
+    }
+
+    calibrate_coupled_parameters(0, prev_frames_bp_overlap,
+                                 prev_detector_angles_bp_overlap, publisher);
+
+    for (size_t module_idx = 1; module_idx < m_mythen_detector->num_modules();
+         ++module_idx) {
+
+        try {
+            std::tie(frames_bp_overlap, detector_angles_bp_overlap) =
+                get_frames_with_base_peak_overlap(frames, detector_angles,
+                                                  module_idx);
+        } catch (std::runtime_error &e) {
+
+            LOG(angcal::TLogLevel::logINFO)
+                << std::string(e.what()) +
+                       fmt::format(" No base peak overlap for module {}.",
+                                   module_idx);
+            continue; // skip module if no base peak overlap
+        }
+
+        calibrate_coupled_parameters(module_idx, frames_bp_overlap,
+                                     detector_angles_bp_overlap, publisher);
+
+        calibrate_offset(module_idx, frames_bp_overlap,
+                         detector_angles_bp_overlap, prev_frames_bp_overlap,
+                         prev_detector_angles_bp_overlap, publisher);
+
+        prev_frames_bp_overlap = frames_bp_overlap;
+        prev_detector_angles_bp_overlap = detector_angles_bp_overlap;
+    }
+
+    if (publisher) {
+        publisher->send_finished(
+            m_mythen_detector->get_BCparameters()); // TODO: what to send?
+    }
+}
+
+void AngleCalibration::calibrate(const NDView<uint32_t, 2> frames,
+                                 const NDView<double, 1> detector_angles,
+                                 const double base_peak_angle_,
+                                 const size_t module_index,
+                                 CalibrationPublisher *publisher) {
+
+    if (module_is_disconnected(module_index) ||
+        (module_index > 0 && module_is_disconnected(module_index - 1))) {
+        throw std::runtime_error(
+            LOCATION +
+            fmt::format("Module {} or module {} is disconnected - cannot "
+                        "calibrate module {}",
+                        module_index, module_index > 0 ? module_index - 1 : 0,
+                        module_index));
+    }
+    base_peak_angle = base_peak_angle_;
+
+    if (publisher) {
+        publish_setup(*publisher);
+    }
+
+    NDView<uint32_t, 2> frames_with_base_peak_overlap;
+    NDView<double, 1> detector_angles_with_base_peak_overlap;
+    NDView<uint32_t, 2> frames_with_base_peak_overlap_prev_module;
+    NDView<double, 1> detector_angles_with_base_peak_overlap_prev_module;
+
+    try {
+        std::tie(frames_with_base_peak_overlap,
+                 detector_angles_with_base_peak_overlap) =
+            get_frames_with_base_peak_overlap(frames, detector_angles,
+                                              module_index);
+    } catch (std::runtime_error &e) {
+        throw std::runtime_error(
+            std::string(e.what()) +
+            fmt::format(" No base peak overlap for module {}.", module_index));
+    }
+
+    const auto t0 = std::chrono::steady_clock::now();
+
+    if (module_index > 0) {
+
+        try {
+            std::tie(frames_with_base_peak_overlap_prev_module,
+                     detector_angles_with_base_peak_overlap_prev_module) =
+                get_frames_with_base_peak_overlap(frames, detector_angles,
+                                                  module_index - 1);
+        } catch (std::runtime_error &e) {
+            throw std::runtime_error(
+                std::string(e.what()) +
+                fmt::format(" No base peak overlap for module {}.",
+                            module_index - 1));
+        }
+
+        calibrate_coupled_parameters(
+            module_index - 1, frames_with_base_peak_overlap_prev_module,
+            detector_angles_with_base_peak_overlap_prev_module, publisher);
+
+        calibrate_coupled_parameters(
+            module_index, frames_with_base_peak_overlap,
+            detector_angles_with_base_peak_overlap, publisher);
+
+        calibrate_offset(module_index, frames_with_base_peak_overlap,
+                         detector_angles_with_base_peak_overlap,
+                         frames_with_base_peak_overlap_prev_module,
+                         detector_angles_with_base_peak_overlap_prev_module,
+                         publisher);
+    } else {
+        calibrate_coupled_parameters(
+            module_index, frames_with_base_peak_overlap,
+            detector_angles_with_base_peak_overlap, publisher);
+    }
+
+    const auto t1 = std::chrono::steady_clock::now();
+    const auto elapsed_time =
+        std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+    LOG(TLogLevel::logINFO)
+        << fmt::format("calibration for module {} took {} milliseconds",
+                       module_index, elapsed_time);
+
+    if (publisher) {
+        publisher->send_finished(m_mythen_detector->get_BCparameters());
     }
 }
 

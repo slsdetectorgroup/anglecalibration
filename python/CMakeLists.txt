@@ -5,7 +5,7 @@ if(ANGCAL_FETCH_PYBIND11)
     FetchContent_Declare(
         pybind11
         GIT_REPOSITORY https://github.com/pybind/pybind11
-        GIT_TAG        v2.13.6
+        GIT_TAG        v3.0.4
     )
     FetchContent_MakeAvailable(pybind11)
 else()
@@ -23,14 +23,17 @@ set_target_properties(_angcal PROPERTIES
 )
 
 target_link_libraries(_angcal PRIVATE angle_calibration compiler_flags)
-
-target_compile_definitions(angle_calibration PUBLIC ANGCAL_PYTHON)
+if(ANGCAL_STREAMING)
+    target_compile_definitions(_angcal PRIVATE ANGCAL_STREAMING)
+endif()
 
 # List of python files to be copied to the build directory
 set( PYTHON_FILES
     angcal/__init__.py
     angcal/PlotHelper.py
     angcal/utils.py
+    angcal/CalibrationGUI.py
+    angcal/MessageDecoder.py
 )
 
 # Copy the python files to the build directory

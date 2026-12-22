@@ -34,7 +34,9 @@ print("incident intensity first frame: ", incident_intensity_first_frame)
 
 flatfield.soft_window = (3.0, 30.0)
 
-for file_idx in range(0, 1601): 
+num_frames = mythenfilereader.total_frames()
+
+for file_idx in range(0, num_frames): 
     header, frame = mythenfilereader.read_frame(file_idx)
     flatfield.add_flatfield(frame.photon_counts, header.incident_intensity, header.detector_angle)
 

@@ -51,9 +51,9 @@ scale_factor = 1280.0*round(incident_intensity_per_second/1280.0) # whatever is 
 
 print("scale factor: ", scale_factor)
 
-num_files = 4
+num_files = mythenfilereader.total_frames()
 
-mythenfilereader.seek(0)
+mythenfilereader.seek(0) # go back to the first frame before reading all frames
 headers, frames = mythenfilereader.read_n(num_files)
 
 redistributed_photon_counts = convert(mythen_detector, histogram_meta_data, frames, headers["detector_angle"], headers["incident_intensity"], exposure_time, bad_channels, flatfield, scale_factor)

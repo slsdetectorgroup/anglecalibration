@@ -2,7 +2,6 @@
 #include "AngleCalibration.hpp"
 #include "AngularConversion.hpp"
 #include "MythenDetector.hpp"
-#include "PlotHelpers.hpp"
 #include "logger.hpp"
 
 namespace angcal {
@@ -71,78 +70,6 @@ inline void get_module_angle_ranges(EpicsMythenFileReader &mythen_file_reader,
          ++module_idx) {
         get_angle_range_of_module(mythen_file_reader, mythen_detector,
                                   module_idx);
-    }
-}
-
-/**
- * @brief select base peak by performing angular conversion for a specific
- * module and clicking through frames where module is within range of [6°, 33°]
- * @param mythen_detector_ptr shared pointer to MythenDetector holding the
- * detector geometry parameters
- * @param histogram_meta_data angular range and bin width of fixed angle width
- * histogram
- * @param bad_channels bad channels of detector (num_strips,)
- * @param flatfield normalized flatfield (num_strips, 2)
- * @param scale_factor scale factor for incident intensity correction
- * @param mythen_file_reader reference to EpicsMythenFileReader for reading
- * mythen acquisition files
- * @param module_index optional module index if only one module contributed to
- * diffraction pattern, default is 0.
- */
-inline void select_base_peak(
-    std::shared_ptr<MythenDetector> mythen_detector_ptr,
-    const HistogramMetaData &histogram_meta_data,
-    const NDView<const bool, 1> bad_channels,
-    const NDView<const double, 2> flatfield, const double scale_factor,
-    EpicsMythenFileReader &mythen_file_reader, const size_t module_index = 0) {
-
-    PlotHelper plotter(mythen_detector_ptr, histogram_meta_data.angular_range,
-                       histogram_meta_data.bin_width);
-    plotter.overwrite_plot();
-
-    auto detector_angle_range = std::make_pair(
-        6.0, 33.0); // TODO: is this absolute to beam source or relative?
-
-    double left_module_strip_angle =
-        mythen_detector_ptr->diffraction_angle_from_DG_parameters(module_index,
-                                                                  0.0, 0, 0.0);
-    LOG(TLogLevel::logDEBUG)
-        << fmt::format("strip angle: {}", left_module_strip_angle);
-
-    LOG(TLogLevel::logINFO) << fmt::format(
-        "adjusted detector angle range for module {}: {} to {}", module_index,
-        detector_angle_range.first, detector_angle_range.second);
-
-    for (size_t frame = 0; frame < mythen_file_reader.total_frames(); ++frame) {
-
-        LOG(TLogLevel::logDEBUG) << fmt::format("reading frame {}", frame);
-        double detector_angle = mythen_file_reader.read_detector_angle(frame);
-
-        // -5.0, 5.0 adjust for movement
-        if (detector_angle + left_module_strip_angle - 5.0 >
-                detector_angle_range.first &&
-            detector_angle + left_module_strip_angle + 5.0 <
-                detector_angle_range.second) {
-
-            LOG(TLogLevel::logINFO)
-                << fmt::format("plotting frame {} with detector angle {}",
-                               frame, detector_angle);
-
-            auto [header, frame_data] = mythen_file_reader.read_frame(
-                frame); // read frame to get photon counts for
-            // plot module
-            auto module_redistributed_to_fixed_angle_bins =
-                convert(*mythen_detector_ptr, histogram_meta_data,
-                        frame_data.photon_counts(), detector_angle,
-                        header.incident_intensity, header.exposure_time,
-                        bad_channels, flatfield,
-                        scale_factor); // always plots diffraction pattern
-                                       // independant of detector location.
-
-            plotter.plot_diffraction_pattern(
-                module_redistributed_to_fixed_angle_bins.view(), module_index,
-                detector_angle);
-        }
     }
 }
 

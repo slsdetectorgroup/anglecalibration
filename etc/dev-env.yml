@@ -1,17 +1,38 @@
 name: angcal
-python: 3.14
 channels:
   - conda-forge
 dependencies:
+  # python
+  - python=3.14
+  - numpy 
+  - matplotlib 
+
   - anaconda-client
+  # Documentation 
   - doxygen 
   - sphinx
   - breathe 
   - sphinx_rtd_theme 
   - furo
-  - pybind11
-  - numpy
-  - matplotlib
   - numpydoc
-  #- hdf5 
+
+  # Tests
+  - catch2
+
+  # build tools
+  - cxx-compiler
+  - cmake
+  - make
+  - pybind11
+  
+  # GUI 
+  - pyqtgraph
+  - pyzmq
+  - pyside6
+
+  # Package dependencies
+  - hdf5
+  - zeromq
+  
+
 
