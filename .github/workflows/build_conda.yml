@@ -45,7 +45,7 @@ jobs:
         if: github.event_name != 'release'
         run: |
           conda config --set anaconda_upload no
-          conda build conda-recipe
+          conda-build conda-recipe
 
       - name: Build and upload
         if: github.event_name == 'release'
@@ -53,4 +53,4 @@ jobs:
           CONDA_TOKEN: ${{ secrets.CONDA_TOKEN }}
         run: |
           conda config --set anaconda_upload yes
-          conda build conda-recipe --user slsdetectorgroup --token ${CONDA_TOKEN}
+          conda-build conda-recipe --user slsdetectorgroup --token ${CONDA_TOKEN}
